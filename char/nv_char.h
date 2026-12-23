@@ -43,6 +43,7 @@ struct nv_char_ioctl_entry {
 struct nv_char_ops {
 	int (*open)(struct nv_char_dev *dev, struct inode *inode,
 		    struct file *filp);
+	int (*fasync)(struct nv_char_dev *dev, int fd, struct file *filp, int on);
 	int (*release)(struct nv_char_dev *dev, struct inode *inode,
 		       struct file *filp);
 	ssize_t (*read)(struct nv_char_dev *dev, struct file *filp,

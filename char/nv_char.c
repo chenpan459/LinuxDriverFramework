@@ -118,6 +118,17 @@ static int nv_char_open(struct inode *inode, struct file *filp)
 	return 0;
 }
 
+static int nv_char_fasync(int fd, struct file *filp, int on)
+{
+	struct nv_char_dev *dev = nv_char_dev_from_file(filp);
+
+	if (!dev || !dev->ops || !dev->ops->fasync)
+		return -EOPNOTSUPP;
+	if (on && nv_char_is_removing(dev))
+		return -ENODEV;
+	return dev->ops->fasync(dev, fd, filp, on);
+}
+
 static int nv_char_release(struct inode *inode, struct file *filp)
 {
 	struct nv_char_dev *dev = nv_char_dev_from_file(filp);
@@ -323,6 +334,7 @@ void nv_char_wake(struct nv_char_dev *dev)
 EXPORT_SYMBOL_GPL(nv_char_wake);
 
 #define NV_CHAR_FOPS_COMMON						\
+	.fasync		= nv_char_fasync,		\
 	.release	= nv_char_release,				\
 	.read		= nv_char_read,					\
 	.write		= nv_char_write,				\

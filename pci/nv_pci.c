@@ -124,43 +124,49 @@ resource_size_t nv_pci_bar_len(struct nv_pci_dev *dev, int bar)
 }
 EXPORT_SYMBOL_GPL(nv_pci_bar_len);
 
+int nv_pci_request_vectors(struct nv_pci_dev *dev, irq_handler_t handler,
+		       const char *name, unsigned long flags, void *data, unsigned int queues)
+{
+	struct pci_dev *pdev;
+	int ret, i;
+
+	if (!dev || !dev->pdev || !handler || !queues || queues > 2048)
+		return -EINVAL;
+	if (dev->num_irq_vectors)
+		return -EBUSY;
+	pdev = dev->pdev;
+	ret = pci_alloc_irq_vectors(pdev, 1, queues,
+				    PCI_IRQ_MSIX | PCI_IRQ_MSI | PCI_IRQ_INTX);
+	if (ret < 0)
+		return ret;
+	dev->num_irq_vectors = ret;
+	dev->irq_data = data;
+	dev->irq = pci_irq_vector(pdev, 0);
+	for (i = 0; i < dev->num_irq_vectors; i++) {
+		int irq = pci_irq_vector(pdev, i);
+
+		ret = irq < 0 ? irq : devm_request_irq(&pdev->dev, irq, handler,
+				flags, name ?: dev->driver->name, data);
+		if (ret) {
+			while (i--)
+				devm_free_irq(&pdev->dev, pci_irq_vector(pdev, i), data);
+			pci_free_irq_vectors(pdev);
+			dev->num_irq_vectors = 0;
+			dev->irq_data = NULL;
+			dev->irq = -1;
+			return ret;
+		}
+	}
+	return dev->num_irq_vectors;
+}
+EXPORT_SYMBOL_GPL(nv_pci_request_vectors);
+
 int nv_pci_request_irq(struct nv_pci_dev *dev, irq_handler_t handler,
 		       const char *name, unsigned long flags, void *data)
 {
-	struct pci_dev *pdev;
-	int ret;
+	int ret = nv_pci_request_vectors(dev, handler, name, flags, data, 1);
 
-	if (!dev || !dev->pdev || !handler)
-		return -EINVAL;
-
-	pdev = dev->pdev;
-	if (dev->num_irq_vectors)
-		return -EBUSY;
-
-	ret = pci_alloc_irq_vectors(pdev, 1, 1,
-				    PCI_IRQ_MSI | PCI_IRQ_INTX);
-	if (ret < 0)
-		return ret;
-
-	dev->num_irq_vectors = ret;
-	dev->irq = pci_irq_vector(pdev, 0);
-	if (dev->irq < 0) {
-		pci_free_irq_vectors(pdev);
-		dev->num_irq_vectors = 0;
-		return -ENOENT;
-	}
-
-	ret = devm_request_irq(&pdev->dev, dev->irq, handler, flags,
-			       name ? name : dev->driver->name, data);
-	if (ret) {
-		pci_free_irq_vectors(pdev);
-		dev->irq = -1;
-		dev->num_irq_vectors = 0;
-	} else {
-		dev->irq_data = data;
-	}
-
-	return ret;
+	return ret < 0 ? ret : 0;
 }
 EXPORT_SYMBOL_GPL(nv_pci_request_irq);
 
@@ -169,8 +175,8 @@ void nv_pci_free_irq(struct nv_pci_dev *dev)
 	if (!dev || !dev->pdev)
 		return;
 
-	if (dev->num_irq_vectors && dev->irq >= 0)
-		devm_free_irq(&dev->pdev->dev, dev->irq, dev->irq_data);
+	for (int i = 0; i < dev->num_irq_vectors; i++)
+		devm_free_irq(&dev->pdev->dev, pci_irq_vector(dev->pdev, i), dev->irq_data);
 	dev->irq_data = NULL;
 
 	if (dev->num_irq_vectors)

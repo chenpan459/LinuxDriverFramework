@@ -72,6 +72,8 @@ void nv_pci_iounmap_bar(struct nv_pci_dev *dev, int bar);
 resource_size_t nv_pci_bar_start(struct nv_pci_dev *dev, int bar);
 resource_size_t nv_pci_bar_len(struct nv_pci_dev *dev, int bar);
 
+int nv_pci_request_vectors(struct nv_pci_dev *dev, irq_handler_t handler,
+		       const char *name, unsigned long flags, void *data, unsigned int queues);
 int nv_pci_request_irq(struct nv_pci_dev *dev, irq_handler_t handler,
 		       const char *name, unsigned long flags, void *data);
 void nv_pci_free_irq(struct nv_pci_dev *dev);

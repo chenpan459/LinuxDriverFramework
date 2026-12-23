@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+/ {
+	fragment@0 {
+		target = <&i2c0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			accelerometer@53 {
+				compatible = "nv,adxl345-i2c";
+				reg = <0x53>;
+				status = "disabled";
+			};
+		};
+	};
+};

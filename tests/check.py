@@ -61,6 +61,11 @@ for path in overlays:
     require('status = "disabled"' in dt, f"{path}: example enabled")
 require("driver.of_match_table = drv->of_match_table" in
         read(root / "i2c/nv_i2c.c"), "I2C OF table missing")
+for path in (root / "tests").glob("*.py"):
+    compile(read(path), str(path), "exec")
+for path in sources:
+    for header in re.findall(r'^#include "([^"]+)"', read(path), re.M):
+        require((path.parent / header).is_file(), f"{path}: missing {header}")
 shell = shutil.which("sh")
 if shell:
     for folder in ("app", "scripts", "tests"):

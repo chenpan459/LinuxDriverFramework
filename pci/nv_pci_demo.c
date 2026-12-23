@@ -12,7 +12,9 @@
  * Unload: sudo rmmod nv_pci_demo
  */
 
-#include <linux/errno.h>
+#include <linux/dma-mapping.h>
+#include <linux/completion.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/pci.h>
@@ -28,7 +30,68 @@
 struct demo_priv {
 	void __iomem *mmio;
 	resource_size_t mmio_len;
+	struct completion done;
 };
+
+static bool selftest;
+module_param(selftest, bool, 0444);
+
+static irqreturn_t edu_irq(int irq, void *data)
+{
+	struct demo_priv *p = data;
+	u32 status = readl(p->mmio + 0x24);
+
+	if (!status || status == U32_MAX)
+		return IRQ_NONE;
+	writel(status, p->mmio + 0x64);
+	if (status & BIT(8))
+		complete(&p->done);
+	return IRQ_HANDLED;
+}
+
+static int edu_test(struct nv_pci_dev *dev, struct demo_priv *p)
+{
+	struct device *parent = &dev->pdev->dev;
+	void __iomem *bar = p->mmio;
+	dma_addr_t addr;
+	u32 cmd;
+	u8 *buf;
+	int ret, dir, i;
+
+	if (p->mmio_len < 0x100 || (readl(bar + 0x98) & 1))
+		return -EBUSY;
+	ret = dma_set_mask_and_coherent(parent, DMA_BIT_MASK(28));
+	if (ret)
+		return ret;
+	buf = dmam_alloc_coherent(parent, 4096, &addr, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+	init_completion(&p->done);
+	writel(0x100, bar + 0x64);
+	ret = nv_pci_request_irq(dev, edu_irq, DRV_NAME, IRQF_SHARED, p);
+	if (ret)
+		return ret;
+	for (i = 0; i < 2048; i++)
+		buf[i] = i ^ (i >> 8);
+	memset(buf + 2048, 0, 2048);
+	for (dir = 0; dir < 2; dir++) {
+		writel(dir ? 0x40000 : addr, bar + 0x80);
+		writel(0, bar + 0x84);
+		writel(dir ? addr + 2048 : 0x40000, bar + 0x88);
+		writel(0, bar + 0x8c);
+		writel(2048, bar + 0x90);
+		writel(5 | (dir << 1), bar + 0x98);
+		if (!wait_for_completion_timeout(&p->done, msecs_to_jiffies(2000))) {
+			pci_clear_master(dev->pdev);
+			readl_poll_timeout(bar + 0x98, cmd, !(cmd & 1), 1000, 1000000);
+			return -ETIMEDOUT;
+		}
+	}
+	if (memcmp(buf, buf + 2048, 2048))
+		return -EIO;
+	dev_info(parent, "EDU DMA round trip verified\n");
+	return 0;
+}
 
 static int demo_probe(struct nv_pci_dev *dev, const struct pci_device_id *id)
 {
@@ -39,6 +102,9 @@ static int demo_probe(struct nv_pci_dev *dev, const struct pci_device_id *id)
 	if (!priv)
 		return -ENOMEM;
 
+	if (!devm_request_mem_region(&dev->pdev->dev, nv_pci_bar_start(dev, 0),
+				     nv_pci_bar_len(dev, 0), DRV_NAME))
+		return -EBUSY;
 	ret = nv_pci_iomap_bar(dev, 0, 0);
 	if (ret)
 		return ret;
@@ -54,7 +120,7 @@ static int demo_probe(struct nv_pci_dev *dev, const struct pci_device_id *id)
 			 "nv_pci_demo: BAR0 %pa len %pa (edu or compatible)\n",
 			 &bar0, &priv->mmio_len);
 	}
-	return 0;
+	return selftest ? edu_test(dev, priv) : 0;
 }
 
 static void demo_remove(struct nv_pci_dev *dev)
@@ -84,6 +150,7 @@ MODULE_DEVICE_TABLE(pci, demo_ids);
 
 static int __init demo_init(void)
 {
+	demo_driver.flags = NV_PCI_FLAG_SKIP_MWI;
 	demo_driver.name = DRV_NAME;
 	demo_driver.owner = THIS_MODULE;
 	demo_driver.id_table = demo_ids;

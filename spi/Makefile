@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-modules_spi := nv_spi_core nv_spi_demo
+modules_spi := nv_spi_core nv_spi_demo nv_spi_adxl
 apps_spi := nv_test_spi nv_test_spi_sysfs
 
 ifneq ($(KERNELRELEASE),)

@@ -14,13 +14,16 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
-for mod in nv_char_core nv_char_selftest nv_char_echo nv_char_demo; do
+for mod in nv_char_core nv_char_selftest nv_char_echo nv_char_demo nv_char_fifo nv_net_napi nv_block_mq; do
 	insmod "build/ko/$mod.ko"
 	loaded="$mod $loaded"
 done
 if command -v udevadm >/dev/null; then udevadm settle; fi
 build/bin/nv_test_echo "nv smoke"
 build/bin/nv_test_demo
+build/bin/nv_test_fifo
+python3 tests/fifo.py
+python3 tests/io.py
 # Readers keep the same payload so concurrent writes are deterministic.
 pids=
 for worker in 1 2 3 4; do

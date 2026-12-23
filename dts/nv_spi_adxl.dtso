@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+/ {
+	fragment@0 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			accelerometer@0 {
+				compatible = "nv,adxl345-spi";
+				reg = <0x0>;
+				spi-max-frequency = <5000000>;
+				spi-cpol;
+				spi-cpha;
+				status = "disabled";
+			};
+		};
+	};
+};

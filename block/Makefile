@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-modules_block := nv_block_core nv_block_ram
+modules_block := nv_block_core nv_block_ram nv_block_mq
 apps_block := nv_test_ram
 
 ifneq ($(KERNELRELEASE),)

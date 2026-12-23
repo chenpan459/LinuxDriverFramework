@@ -2,34 +2,21 @@
 
 15 个子系统各占一个目录。打开 [i2c/](i2c/) 即可查看接口 `nv_i2c.h`、实现 `nv_i2c.c`、示例 `nv_i2c_demo.c` 和模块 Makefile。用户态程序和设备测试脚本集中在 [app/](app/)，公共构建规则在 [common/](common/)。
 
+## 一键编译和测试
+
+在已安装构建依赖和 iproute2 的 Linux 测试机上，以普通用户运行以下命令。
+
+```sh
+sh build.sh
+```
+
+脚本依次清理构建产物、按 nproc 并行编译、执行 make check 和 make test-sdk，最后通过 sudo 运行 tests/smoke.sh。冒烟测试会加载和卸载内核模块，写入新建的临时内存盘。任一步失败都会停止并返回该步的退出码。
+
 ## Ubuntu 本机一键安装和编译
 
-<<<<<<< HEAD
-```
-LinuxDriverFramework/
-├── char/
-│   ├── driver/      # 内核框架 + 示例 .ko
-│   ├── app/         # 用户态测试程序
-│   └── Makefile
-├── block/
-├── net/
-├── pci/
-├── usb/
-├── i2c/
-├── spi/
-├── uart/
-├── pwm/
-├── can/
-├── adc/
-├── bus/
-│   ├── pci/ usb/ i2c/ spi/ uart/ can/
-│   └── sdio/          # SDIO 功能驱动框架
-└── Makefile
-=======
 ```sh
 make setup-preview    # 仅预览，不更新软件源或安装
 make setup-build      # 补齐依赖，重新检测编译器并编译
->>>>>>> 47104a9 (core)
 ```
 
 只安装依赖可执行 `make setup`。没有 make 时直接执行 `sh scripts/setup.sh`。脚本检查 build-essential、Python 3、设备树编译器、当前内核头文件及对应主版本的 GCC。若缺少 Python 或内核头文件，预览会提示安装后再确定 GCC 版本。自定义 KERNEL_SRC 需要已有构建树。
@@ -65,34 +52,18 @@ make clean
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- KERNEL_SRC=/path/to/kernel/build
 ```
 
-顶层 Makefile 将选定的源码和头文件复制到 `build/obj/`，再通过 [Kbuild](Kbuild) 统一构建。只修改子系统目录内的源文件。部署包解压后保留以下三个目录的相对位置，测试脚本依赖同目录下的 `nv_modules.sh`。
+顶层 Makefile 将选定的源码和头文件复制到 `build/obj/`，再通过 [Kbuild](Kbuild) 统一构建。只修改子系统目录内的源文件。部署包解压后保留以下目录的相对位置，测试脚本依赖同目录下的 `nv_modules.sh`。
 
-<<<<<<< HEAD
-| 目录 | 驱动模块 | 应用测试 |
-|------|----------|----------|
-| char | `driver/nv_char_*.ko` | `app/bin/nv_test_*` |
-| block | `driver/nv_block_ram.ko` | `app/bin/nv_test_ram` |
-| net | `driver/nv_net_dummy.ko` | `app/bin/nv_test_net` |
-| pci | `driver/nv_pci_demo.ko` | `app/bin/nv_test_pci` |
-| usb | `driver/nv_usb_demo.ko` | `app/bin/nv_test_usb` |
-| i2c | `driver/nv_i2c_demo.ko` | `app/bin/nv_test_i2c` |
-| spi | `driver/nv_spi_demo.ko` | `app/bin/nv_test_spi` |
-| uart | `driver/nv_uart_demo.ko` | `app/bin/nv_test_uart` → `/dev/ttyNV0` |
-| pwm | `driver/nv_pwm_demo.ko` | `app/bin/nv_test_pwm` → sysfs |
-| can | `driver/nv_can_demo.ko` | `app/bin/nv_test_can` → `nvcan0` |
-| adc | `driver/nv_adc_demo.ko` | `app/bin/nv_test_adc` → IIO sysfs |
-| bus/sdio | `driver/nv_sdio_demo.ko` | `app/bin/nv_test_sdio` → SDIO sysfs |
-=======
 | 输出 | 内容 |
 |---|---|
-| build/ko/ | 11 个共享核心和 19 个设备或自测模块 |
-| build/bin/ | 24 个用户程序或测试脚本及共享脚本 |
-| build/dtbo/ | 5 个默认禁用的设备树模板 |
->>>>>>> 47104a9 (core)
+| build/ko/ | 11 个共享核心和 25 个设备或自测模块 |
+| build/bin/ | 25 个用户程序或测试脚本及共享脚本 |
+| build/dtbo/ | 7 个默认禁用的设备树模板 |
+| build/lib/、build/include/ | libnvdriver.so、libnvdriver.a 和公开头文件 |
 
 ## 加载和测试
 
-字符设备、块设备、网络、PCI、USB、I²C、SPI、UART、CAN、ADC 和 PWM 的设备模块依赖同目录下的 `nv_<子系统>_core.ko`。手动 insmod 时先加载核心，卸载时顺序相反。其余四个板级示例独立构建。
+字符设备、块设备、网络、PCI、USB、I²C、SPI、UART、CAN、ADC 和 PWM 的基础示例通常依赖同目录下的 `nv_<子系统>_core.ko`。手动 insmod 时先加载核心，卸载时顺序相反。新增的 NAPI、blk-mq、ADXL345、DMA 示例可独立于项目核心加载。可用 `modinfo -F depends` 查看内核模块依赖。
 
 ```sh
 make check
@@ -104,7 +75,7 @@ sudo rmmod nv_char_echo
 sudo rmmod nv_char_core
 ```
 
-在测试机上运行以下命令。冒烟测试要求 char 核心、自测、echo 和 demo 均未加载。I²C 脚本只在 i2c-stub 上创建临时客户端。自动脚本从 build/bin 运行。
+在测试机上运行以下命令。冒烟测试需要 iproute2、Python 3 和模块加载权限。请确保 char 核心、自测、echo、demo、FIFO、nv_net_napi 和 nv_block_mq 均未加载。测试会写满刚创建的 16 MiB 临时内存盘，结束时卸载本次加载的模块。I²C 脚本只在 i2c-stub 上创建临时客户端。自动脚本从 build/bin 运行。
 
 ```sh
 make
@@ -129,3 +100,32 @@ sudo build/bin/nv_test_i2c_sysfs
 ## 增加设备
 
 例如将 `i2c/nv_i2c_sensor.c` 加入项目，在 [i2c/Makefile](i2c/Makefile) 的 `modules_i2c` 追加 `nv_i2c_sensor`。测试程序放在 app 下，在 `apps_i2c` 追加不带后缀的名称。运行 `make check` 和 `make i2c`。新增子系统还需在顶层 SUBDIRS 中登记。
+
+## 进阶示例
+
+优先在 Linux 6.8 测试机上验证。以下示例保留在原有子系统目录中。需要外设的测试应在专用设备上运行。
+
+| 示例 | 操作和观察点 |
+|---|---|
+| [字符 FIFO](char/nv_char_fifo.c) | 先加载 nv_char_core，再加载 nv_char_fifo。独占 /dev/nv_fifo，执行 build/bin/nv_test_fifo 和 make stress。前者检查非阻塞、环回、epoll、SIGIO、ioctl 和映射权限，后者校验阻塞传输并报告 MiB/s。可在 debugfs 的 nv_fifo 目录查看 stats。 |
+| [ADXL345](common/nv_adxl345.h) | 选择 nv_i2c_adxl 或 nv_spi_adxl。按板卡修改 dts/nv_*_adxl.dtso 并启用，需 Regmap、IIO 和 IIO kfifo 支持。通过 IIO 的 in_accel_x_raw 等属性读取，接入 INT1 并配置上升沿中断后可选择 XYZ 三轴缓冲采集和时间戳。系统挂起时停止测量，恢复后重设寄存器。 |
+| [DMA](dma/nv_dma_pipeline.c) | 加载 nv_dma_pipeline.ko rounds=4。内核线程逐次提交工作并等待完成，每轮申请 DMA_MEMCPY 通道、拷贝并校验 4 KiB。没有支持同步终止的通道会返回 ENODEV。 |
+| [PCI](pci/nv_pci_demo.c) | 仅在 QEMU -device edu 虚拟机中加载 nv_pci_core，再加载 nv_pci_demo.ko selftest=1。以 dmesg 中 EDU DMA round trip verified 为成功标志。核心 nv_pci_request_vectors 返回实际分配的向量数，支持 MSI-X、MSI 和 INTx 回退。EDU 使用一个向量。 |
+| [USB](usb/nv_usb_demo.c) | 先加载 nv_usb_core。nv_usb_demo.ko async_rx=2 会持续消费测试设备的 Bulk IN 数据并在断开时打印字节数。默认 0，最大 8。遇到 STALL 时在工作队列清除 halt，最多重试三次，挂起和断开时同步停止。 |
+| [网络](net/nv_net_napi.c) | nvloop_test 将发送帧排队交给 NAPI 和 GRO，队列上限 256。tests/io.py 校验接收帧及报文类型。 |
+| [块设备](block/nv_block_mq.c) | /dev/nv_mq 提供最多 4 个硬件队列，每队深度 64。支持读写和 flush，卸载后数据消失。tests/io.py 仅由 smoke.sh 在新建测试设备上执行。 |
+
+## SDK 和专项检查
+
+`make sdk` 构建用户态库。编译应用时使用 `-Ibuild/include`，链接时在目标文件后加 `-Lbuild/lib -lnvdriver`。用 nv_fifo_open 打开后通过 read/write 传输数据。nv_fifo_wait 返回 1 表示可读，0 表示超时，负数表示失败。nv_fifo_status_get 获取状态，nv_fifo_map 仅映射只读状态页，返回 NULL 表示失败。通过 nv_fifo_snapshot 获取一致快照，EAGAIN 时可重试或使用 ioctl。结束时调用 nv_fifo_unmap 和 close。
+
+```sh
+make test-sdk          # 本机测试，无需设备
+make coverage          # 使用 GCC 和 gcov 查看 SDK 单测覆盖率
+make sparse            # 需要 sparse
+make checkpatch        # 需要内核源码树中的 scripts/checkpatch.pl
+make kunit             # CONFIG_KUNIT 内核，生成 build/kunit/nv_fifo_kunit.ko
+make matrix KERNEL_TREES="/path/to/kernel1/build /path/to/kernel2/build"
+```
+
+构建矩阵按构建树隔离输出到 build/matrix，遇到失败停止。KUnit 测试模块加载后从内核日志查看 nv_fifo 测试结果。不同内核版本和发行版的接口差异仍需逐一编译验证。

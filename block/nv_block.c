@@ -8,7 +8,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/slab.h>
-#include <linux/version.h>
+#include "../common/nv_compat.h"
 
 #include "nv_block.h"
 
@@ -107,7 +107,7 @@ EXPORT_SYMBOL_GPL(nv_block_driver_unregister);
 /* Present a single ERR_PTR contract to the registration path. */
 static struct gendisk *nv_block_alloc_disk(unsigned int block_size)
 {
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 9, 0)
+#if !NV_BIO_LIMITS
 	struct gendisk *disk = blk_alloc_disk(NUMA_NO_NODE);
 
 	if (!disk)

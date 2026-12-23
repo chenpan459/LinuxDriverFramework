@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-modules_i2c := nv_i2c_core nv_i2c_demo
+modules_i2c := nv_i2c_core nv_i2c_demo nv_i2c_adxl
 apps_i2c := nv_test_i2c nv_test_i2c_sysfs
 
 ifneq ($(KERNELRELEASE),)

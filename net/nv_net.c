@@ -74,7 +74,8 @@ static int nv_net_change_mtu(struct net_device *netdev, int new_mtu)
 	if (dev->ops && dev->ops->change_mtu)
 		return dev->ops->change_mtu(dev, netdev, new_mtu);
 
-	return dev_set_mtu(netdev, new_mtu);
+	WRITE_ONCE(netdev->mtu, new_mtu);
+	return 0;
 }
 
 static void nv_net_set_rx_mode(struct net_device *netdev)
@@ -190,7 +191,7 @@ int nv_net_device_register(struct nv_net_driver *drv, struct nv_net_dev *dev,
 	else
 		netdev->mtu = ETH_DATA_LEN;
 
-	ret = dev_alloc_name(netdev, name);
+	ret = strscpy(netdev->name, name, IFNAMSIZ);
 	if (ret < 0) {
 		free_netdev(netdev);
 		dev->netdev = NULL;
