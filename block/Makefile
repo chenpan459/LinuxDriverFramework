@@ -1,16 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0
-# block — driver (kernel) + app (user-space)
+modules_block := nv_block_core nv_block_ram
+apps_block := nv_test_ram
 
-.PHONY: all driver app clean
-
-all: driver app
-
-driver:
-	$(MAKE) -C driver
-
-app:
-	$(MAKE) -C app
-
-clean:
-	$(MAKE) -C driver clean
-	$(MAKE) -C app clean
+ifneq ($(KERNELRELEASE),)
+obj-m += $(addsuffix .o,$(modules_block))
+nv_block_core-y := nv_block.o
+else ifndef NV_TOP
+include ../common/driver.mk
+endif

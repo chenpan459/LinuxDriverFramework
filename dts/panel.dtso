@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+
+&{/} {
+	panel {
+		compatible = "nv,gpio-panel";
+		status = "disabled";
+		key-gpios = <&gpio0 5 1>;
+		led-gpios = <&gpio0 6 0>;
+	};
+};

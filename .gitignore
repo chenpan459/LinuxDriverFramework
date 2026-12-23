@@ -18,3 +18,10 @@ Module.symvers
 *.swp
 .vscode/
 .idea/
+
+/build/
+/.local-backup/
+*.a
+*.so
+*.out
+*.dtbo
