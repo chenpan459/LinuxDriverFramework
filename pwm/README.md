@@ -2,22 +2,6 @@
 
 封装 `pwmchip_alloc` / `pwmchip_add` 与 `pwm_ops`（`apply` / `get_state`）分发。
 
-## 目录结构
-
-```
-pwm/
-├── driver/
-│   ├── include/nv_pwm.h
-│   ├── core/nv_pwm.c
-│   ├── modules/nv_pwm_demo.c
-│   └── Makefile
-├── app/
-│   ├── nv_test_pwm.c
-│   ├── nv_test_pwm_sysfs.sh
-│   └── Makefile
-└── Makefile
-```
-
 ## 框架流程
 
 ```
@@ -27,21 +11,13 @@ nv_pwm_chip_register()
               └─ nv_pwm_chip_ops (驱动实现)
 ```
 
-## 编译
+## 编译与测试
 
-```bash
-make -C pwm
-```
+在仓库根目录执行。手工加载时先加载 `nv_pwm_core.ko`，卸载时先卸载设备模块。
 
-## 测试（软件 PWM demo）
-
-```bash
-sudo insmod pwm/driver/nv_pwm_demo.ko
-# /sys/class/pwm/pwmchipN/
-pwm/app/bin/nv_test_pwm
-
-# 或
-sudo pwm/app/bin/nv_test_pwm_sysfs
+```sh
+make pwm
+sudo build/bin/nv_test_pwm_sysfs
 ```
 
 ## API 摘要

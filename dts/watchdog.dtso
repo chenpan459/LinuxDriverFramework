@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+
+&{/} {
+	watchdog {
+		compatible = "nv,toggle-watchdog";
+		status = "disabled";
+		enable-gpios = <&gpio0 7 0>;
+		feed-gpios = <&gpio0 8 0>;
+		timeout-sec = <10>;
+	};
+};

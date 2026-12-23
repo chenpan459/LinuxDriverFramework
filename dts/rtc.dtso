@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+
+&i2c0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	rtc@68 {
+		compatible = "nv,ds1307-lab";
+		status = "disabled";
+		reg = <0x68>;
+	};
+};
