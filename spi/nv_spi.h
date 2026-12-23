@@ -6,6 +6,7 @@
 #define _NV_SPI_H_
 
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/spi/spi.h>
 #include <linux/types.h>
 
@@ -25,6 +26,7 @@ struct nv_spi_ops {
  * struct nv_spi_dev - per-SPI device context (spi_set_drvdata)
  */
 struct nv_spi_dev {
+	struct mutex io_lock;
 	struct spi_device *spi;
 	struct nv_spi_driver *driver;
 	const struct spi_device_id *id;
@@ -59,6 +61,7 @@ void nv_spi_driver_unregister(struct nv_spi_driver *drv);
 
 struct nv_spi_dev *nv_spi_dev_from_spi(struct spi_device *spi);
 
+int nv_spi_message(struct nv_spi_dev *dev, struct spi_message *msg);
 int nv_spi_setup(struct nv_spi_dev *dev);
 int nv_spi_set_speed(struct nv_spi_dev *dev, u32 hz);
 int nv_spi_set_mode(struct nv_spi_dev *dev, u8 mode);

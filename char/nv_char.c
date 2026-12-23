@@ -72,6 +72,7 @@ static int nv_char_acquire_open(struct nv_char_dev *dev)
 		return -ENODEV;
 	}
 
+	refcount_inc(&dev->refs);
 	atomic_inc(&dev->opens);
 	return 0;
 }
@@ -80,10 +81,10 @@ static void nv_char_release_open(struct nv_char_dev *dev)
 {
 	struct module *owner = nv_char_dev_owner(dev);
 
-	mutex_lock(&nv_char_open_lock);
-	if (atomic_dec_and_test(&dev->opens))
-		wake_up_all(&dev->release_wq);
-	mutex_unlock(&nv_char_open_lock);
+	atomic_dec(&dev->opens);
+	if (refcount_dec_and_test(&dev->refs))
+		complete(&dev->drained);
+	/* The parent may release dev immediately after completion. */
 	if (owner)
 		module_put(owner);
 }
@@ -402,6 +403,7 @@ static void nv_char_unpublish(struct nv_char_dev *dev)
 	WRITE_ONCE(dev->removing, true);
 	xa_erase(&nv_char_devices, dev->devt);
 	mutex_unlock(&nv_char_open_lock);
+	wake_up_all(&dev->wq);
 	cdev_del(dev->cdev);
 	dev->cdev = NULL;
 }
@@ -409,10 +411,9 @@ static void nv_char_unpublish(struct nv_char_dev *dev)
 static void nv_char_drain(struct nv_char_dev *dev)
 {
 	wake_up_all(&dev->wq);
-	wait_event(dev->release_wq, !atomic_read(&dev->opens));
-	/* Pair with the final release, including its wake_up_all(). */
-	mutex_lock(&nv_char_open_lock);
-	mutex_unlock(&nv_char_open_lock);
+	/* No new opens after cdev_del/misc_deregister. */
+	if (!refcount_dec_and_test(&dev->refs))
+		wait_for_completion(&dev->drained);
 }
 
 static void nv_char_debugfs_add_device(struct nv_char_dev *dev)
@@ -679,7 +680,8 @@ int nv_char_device_register_parent(struct nv_char_driver *drv,
 
 	atomic_set(&dev->opens, 0);
 	init_waitqueue_head(&dev->wq);
-	init_waitqueue_head(&dev->release_wq);
+	refcount_set(&dev->refs, 1);
+	init_completion(&dev->drained);
 
 	dev->cdev = cdev_alloc();
 	if (!dev->cdev)
@@ -787,7 +789,8 @@ int nv_char_misc_register(struct nv_char_misc_dev *misc, const char *name,
 
 	atomic_set(&dev->opens, 0);
 	init_waitqueue_head(&dev->wq);
-	init_waitqueue_head(&dev->release_wq);
+	refcount_set(&dev->refs, 1);
+	init_completion(&dev->drained);
 
 	nv_char_debugfs_init();
 
@@ -820,7 +823,7 @@ void nv_char_misc_unregister(struct nv_char_misc_dev *misc)
 
 	dev = &misc->dev;
 	WRITE_ONCE(dev->removing, true);
-	smp_mb();
+	wake_up_all(&dev->wq);
 
 	misc_deregister(&misc->misc);
 	nv_char_debugfs_remove_device(dev);

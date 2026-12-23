@@ -30,13 +30,13 @@ static void demo_start_tx(struct nv_uart_port *np)
 	struct uart_port *uport = &np->port;
 	unsigned char ch;
 
-	if (!uport->state)
+	lockdep_assert_held(&uport->lock);
+	if (!uport->state || !np->active || np->removing)
 		return;
 
 	/* serial_core handles x_char, flow control, TX accounting and wakeup. */
 	uart_port_tx(uport, ch, true,
-		     uart_insert_char(uport, 0, 0, ch, TTY_NORMAL));
-	tty_flip_buffer_push(&uport->state->port);
+		     nv_uart_push_rx_locked(np, &ch, 1));
 }
 
 static const struct nv_uart_port_ops demo_port_ops = {

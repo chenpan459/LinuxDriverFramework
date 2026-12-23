@@ -24,6 +24,7 @@
 #define NV_SPI_DEMO_CHIP	"nv_spi_demo"
 
 struct demo_priv {
+	struct mutex lock;
 	u8 reg;
 };
 
@@ -41,7 +42,7 @@ static ssize_t reg_show(struct device *dev, struct device_attribute *attr,
 	if (!priv)
 		return -ENODEV;
 
-	return sysfs_emit(buf, "0x%02x\n", priv->reg);
+	return sysfs_emit(buf, "0x%02x\n", READ_ONCE(priv->reg));
 }
 
 static ssize_t reg_store(struct device *dev, struct device_attribute *attr,
@@ -63,12 +64,13 @@ static ssize_t reg_store(struct device *dev, struct device_attribute *attr,
 	if (val > 0xff)
 		return -EINVAL;
 
-	priv->reg = (u8)val;
-
-	/* cmd + data write (demo protocol) */
 	tx[0] = 0x00;
-	tx[1] = priv->reg;
-	ret = nv_spi_write(sdev, tx, sizeof(tx));
+	tx[1] = val;
+	mutex_lock(&priv->lock);
+	ret = nv_spi_write_then_read(sdev, tx, sizeof(tx), NULL, 0);
+	if (!ret)
+		WRITE_ONCE(priv->reg, tx[1]);
+	mutex_unlock(&priv->lock);
 	if (ret)
 		return ret;
 
@@ -96,16 +98,17 @@ static int demo_probe(struct nv_spi_dev *dev, const struct spi_device_id *id)
 	if (!priv)
 		return -ENOMEM;
 
+	mutex_init(&priv->lock);
 	dev->priv = priv;
 
-	ret = devm_device_add_group(nv_spi_dev_device(dev), &demo_attr_group);
-	if (ret)
-		return ret;
-
-	ret = nv_spi_write(dev, tx, sizeof(tx));
+	ret = nv_spi_write_then_read(dev, tx, sizeof(tx), NULL, 0);
 	if (ret)
 		dev_warn(nv_spi_dev_device(dev),
 			 "nv_spi_demo: initial write skipped (%d)\n", ret);
+
+	ret = sysfs_create_group(&nv_spi_dev_device(dev)->kobj, &demo_attr_group);
+	if (ret)
+		return ret;
 
 	dev_info(nv_spi_dev_device(dev),
 		 "nv_spi_demo: ready spi%u.%u (sysfs reg)\n",
@@ -115,6 +118,7 @@ static int demo_probe(struct nv_spi_dev *dev, const struct spi_device_id *id)
 
 static void demo_remove(struct nv_spi_dev *dev)
 {
+	sysfs_remove_group(&nv_spi_dev_device(dev)->kobj, &demo_attr_group);
 	dev->priv = NULL;
 }
 

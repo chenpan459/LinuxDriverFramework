@@ -96,3 +96,11 @@ sudo insmod build/ko/nv_char_plat.ko
 sudo python3 tests/unbind.py
 sudo rmmod nv_char_plat nv_char_core
 ```
+
+## FIFO 并发约定
+
+每个独立 open 占一个名额，dup 和 fork 共享同一打开文件，最后一个引用释放后才归还。模块参数 max_opens 默认 0 表示不限，正数启用计数信号量，名额耗尽时立即返回 EBUSY。分开打开读端和写端至少需要两个名额。
+
+FIFO 是共享字节流。互斥锁保护队列和状态快照，原子计数用于等待条件和统计。队列为空或已满时先释放锁再等待。读写允许短传输，多次系统调用之间没有事务保证。设备注销时唤醒阻塞任务，并等待文件及映射释放。
+
+tests/smoke.sh 以 max_opens=8 加载模块，再执行 tests/concurrency.py，检查第九次打开、dup 引用、名额回收和四读四写。该测试使用能整除队列容量的 64 字节记录并独占设备。

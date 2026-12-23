@@ -81,6 +81,14 @@ clean-dts:
 check:
 	$(PYTHON) tests/check.py
 	$(PYTHON) tests/compiler.py
+	$(PYTHON) tests/test_diagnostics.py
+ROUNDS ?= 10
+.PHONY: fault stress-all lockdep kasan kcsan
+fault:
+	timeout -k 30 180 $(PYTHON) tests/fault.py
+stress-all lockdep kasan kcsan:
+	$(PYTHON) tests/diagnostics.py $(if $(filter stress-all,$@),stress,$@) "$(ROUNDS)"
+
 .PHONY: test-sysfs
 test-sysfs: app-adc app-pwm
 	$(PYTHON) tests/sysfs.py
@@ -97,5 +105,6 @@ help:
 	@echo "Ubuntu: setup-preview setup setup-build"
 	@echo "all driver compiler app overlays check test-sysfs test package clean"
 	@echo "sdk test-sdk stress coverage kunit sparse checkpatch matrix"
+	@echo "After build (root): fault stress-all lockdep kasan kcsan ROUNDS=10"
 	@echo "Subsystems: $(SUBDIRS)"
 	@echo "Example: make i2c / driver-i2c / app-i2c / clean-i2c"

@@ -7,6 +7,7 @@
 
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/types.h>
 
 struct nv_i2c_dev;
@@ -28,6 +29,7 @@ struct nv_i2c_ops {
  * struct nv_i2c_dev - per-I2C client context (i2c_set_clientdata)
  */
 struct nv_i2c_dev {
+	struct mutex io_lock;
 	struct i2c_client *client;
 	struct nv_i2c_driver *driver;
 	const struct i2c_device_id *id;
@@ -59,6 +61,7 @@ void nv_i2c_driver_unregister(struct nv_i2c_driver *drv);
 
 struct nv_i2c_dev *nv_i2c_dev_from_client(struct i2c_client *client);
 
+int nv_i2c_update_bits(struct nv_i2c_dev *dev, u8 reg, u8 mask, u8 value);
 int nv_i2c_read(struct nv_i2c_dev *dev, u8 *buf, int len);
 int nv_i2c_write(struct nv_i2c_dev *dev, const u8 *buf, int len);
 int nv_i2c_smbus_read_byte(struct nv_i2c_dev *dev);

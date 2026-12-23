@@ -31,6 +31,8 @@ struct demo_priv {
 	void __iomem *mmio;
 	resource_size_t mmio_len;
 	struct completion done;
+	spinlock_t irq_lock;
+	bool armed;
 };
 
 static bool selftest;
@@ -39,14 +41,21 @@ module_param(selftest, bool, 0444);
 static irqreturn_t edu_irq(int irq, void *data)
 {
 	struct demo_priv *p = data;
-	u32 status = readl(p->mmio + 0x24);
+	u32 status;
+	irqreturn_t handled = IRQ_NONE;
 
-	if (!status || status == U32_MAX)
-		return IRQ_NONE;
-	writel(status, p->mmio + 0x64);
-	if (status & BIT(8))
-		complete(&p->done);
-	return IRQ_HANDLED;
+	spin_lock(&p->irq_lock);
+	status = readl(p->mmio + 0x24);
+	if (status && status != U32_MAX) {
+		writel(status, p->mmio + 0x64);
+		handled = IRQ_HANDLED;
+		if ((status & BIT(8)) && p->armed && !(readl(p->mmio + 0x98) & 1)) {
+			p->armed = false;
+			complete(&p->done);
+		}
+	}
+	spin_unlock(&p->irq_lock);
+	return handled;
 }
 
 static int edu_test(struct nv_pci_dev *dev, struct demo_priv *p)
@@ -66,27 +75,44 @@ static int edu_test(struct nv_pci_dev *dev, struct demo_priv *p)
 	buf = dmam_alloc_coherent(parent, 4096, &addr, GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
+	spin_lock_init(&p->irq_lock);
 	init_completion(&p->done);
 	writel(0x100, bar + 0x64);
 	ret = nv_pci_request_irq(dev, edu_irq, DRV_NAME, IRQF_SHARED, p);
 	if (ret)
 		return ret;
+	pci_set_master(dev->pdev);
 	for (i = 0; i < 2048; i++)
 		buf[i] = i ^ (i >> 8);
 	memset(buf + 2048, 0, 2048);
 	for (dir = 0; dir < 2; dir++) {
+		spin_lock_irq(&p->irq_lock);
+		reinit_completion(&p->done);
+		writel(BIT(8), bar + 0x64);
+		p->armed = true;
 		writel(dir ? 0x40000 : addr, bar + 0x80);
 		writel(0, bar + 0x84);
 		writel(dir ? addr + 2048 : 0x40000, bar + 0x88);
 		writel(0, bar + 0x8c);
 		writel(2048, bar + 0x90);
 		writel(5 | (dir << 1), bar + 0x98);
+		spin_unlock_irq(&p->irq_lock);
 		if (!wait_for_completion_timeout(&p->done, msecs_to_jiffies(2000))) {
+			spin_lock_irq(&p->irq_lock);
+			p->armed = false;
+			spin_unlock_irq(&p->irq_lock);
 			pci_clear_master(dev->pdev);
-			readl_poll_timeout(bar + 0x98, cmd, !(cmd & 1), 1000, 1000000);
+			ret = readl_poll_timeout(bar + 0x98, cmd, !(cmd & 1),
+						 1000, 1000000);
+			if (ret)
+				dev_err(parent, "EDU busy after timeout, bus mastering disabled\n");
+			writel(BIT(8), bar + 0x64);
+			nv_pci_free_irq(dev);
 			return -ETIMEDOUT;
 		}
 	}
+	pci_clear_master(dev->pdev);
+	nv_pci_free_irq(dev);
 	if (memcmp(buf, buf + 2048, 2048))
 		return -EIO;
 	dev_info(parent, "EDU DMA round trip verified\n");
@@ -150,7 +176,7 @@ MODULE_DEVICE_TABLE(pci, demo_ids);
 
 static int __init demo_init(void)
 {
-	demo_driver.flags = NV_PCI_FLAG_SKIP_MWI;
+	demo_driver.flags = NV_PCI_FLAG_SKIP_MWI | NV_PCI_FLAG_SKIP_SET_MASTER;
 	demo_driver.name = DRV_NAME;
 	demo_driver.owner = THIS_MODULE;
 	demo_driver.id_table = demo_ids;

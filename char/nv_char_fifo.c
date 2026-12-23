@@ -4,6 +4,7 @@
 #include <linux/sched/signal.h>
 #include "nv_fifo_ready.h"
 #include <linux/kfifo.h>
+#include <linux/semaphore.h>
 #include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
@@ -12,7 +13,24 @@
 #include "../common/nv_stats.h"
 
 #define FIFO_SIZE 16384
+static int max_opens;
+module_param(max_opens, int, 0444);
+MODULE_PARM_DESC(max_opens, "Maximum open files (0 = unlimited)");
+
+/* Test-only, scoped to this module instance. Never alter global fault knobs. */
+static unsigned int fault_once;
+module_param(fault_once, uint, 0400);
+MODULE_PARM_DESC(fault_once, "Inject once: 0=off 1=open 2=write 3=read 4=init");
+enum fifo_fault { FAIL_OPEN = 1, FAIL_WRITE, FAIL_READ, FAIL_INIT };
+static atomic_t fault_pending;
+
+static bool fifo_fail(enum fifo_fault point)
+{
+	return fault_once == point && atomic_xchg(&fault_pending, 0);
+}
+
 struct fifo_ctx {
+	struct semaphore slots;
 	struct nv_char_dev dev;
 	struct mutex lock;
 	struct fasync_struct *async;
@@ -32,6 +50,7 @@ static void publish(struct fifo_ctx *f)
 	struct nv_fifo_status *s = f->status;
 	u32 seq = s->sequence;
 
+	lockdep_assert_held(&f->lock);
 	WRITE_ONCE(s->sequence, seq + 1);
 	smp_wmb();
 	s->used = kfifo_len(&f->data);
@@ -43,7 +62,25 @@ static void publish(struct fifo_ctx *f)
 
 static int fifo_open(struct nv_char_dev *dev, struct inode *inode, struct file *file)
 {
-	return stream_open(inode, file);
+	struct fifo_ctx *f = dev->priv;
+	int ret;
+
+	/* Never wait for a slot while holding an open reference. */
+	if (max_opens && down_trylock(&f->slots))
+		return -EBUSY;
+	ret = fifo_fail(FAIL_OPEN) ? -ENOMEM : stream_open(inode, file);
+	if (ret && max_opens)
+		up(&f->slots);
+	return ret;
+}
+
+static int fifo_release(struct nv_char_dev *dev, struct inode *inode, struct file *file)
+{
+	struct fifo_ctx *f = dev->priv;
+
+	if (max_opens)
+		up(&f->slots);
+	return 0;
 }
 
 static bool ready(struct fifo_ctx *f, bool write)
@@ -80,6 +117,11 @@ static ssize_t transfer(struct nv_char_dev *dev, struct file *file,
 			return ret;
 	}
 
+	if (fifo_fail(write ? FAIL_WRITE : FAIL_READ)) {
+		atomic64_inc(&f->stats.errors);
+		mutex_unlock(&f->lock);
+		return -EIO;
+	}
 	count = min_t(size_t, count, FIFO_SIZE);
 	if (write)
 		ret = kfifo_from_user(&f->data, buf, count, &copied);
@@ -163,7 +205,8 @@ static int fifo_map(struct nv_char_dev *d, struct file *fp, struct vm_area_struc
 }
 
 static const struct nv_char_ops ops = {
-	.open = fifo_open, .read = fifo_read, .write = fifo_write,
+	.open = fifo_open, .release = fifo_release,
+	.read = fifo_read, .write = fifo_write,
 	.poll = fifo_poll, .fasync = fifo_async, .mmap = fifo_map,
 	.unlocked_ioctl = fifo_ioctl,
 #ifdef CONFIG_COMPAT
@@ -175,6 +218,10 @@ static int __init fifo_init(void)
 {
 	int ret;
 
+	if (max_opens < 0 || fault_once > FAIL_INIT)
+		return -EINVAL;
+	atomic_set(&fault_pending, !!fault_once);
+	sema_init(&fifo.slots, max_opens);
 	mutex_init(&fifo.lock);
 	INIT_KFIFO(fifo.data);
 	fifo.status = vmalloc_user(PAGE_SIZE);
@@ -185,7 +232,11 @@ static int __init fifo_init(void)
 	ret = nv_char_driver_register(&driver);
 	if (ret)
 		goto free_page_out;
-	ret = nv_char_device_register(&driver, &fifo.dev, 0, "nv_fifo", &ops, &fifo);
+	if (fifo_fail(FAIL_INIT))
+		ret = -ENOMEM;
+	else
+		ret = nv_char_device_register(&driver, &fifo.dev, 0, "nv_fifo",
+					      &ops, &fifo);
 	if (ret) {
 		nv_char_driver_unregister(&driver);
 		goto free_page_out;

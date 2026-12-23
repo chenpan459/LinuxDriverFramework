@@ -9,6 +9,8 @@
 #define _NV_CHAR_H_
 
 #include <linux/cdev.h>
+#include <linux/refcount.h>
+#include <linux/completion.h>
 #include <linux/device.h>
 #include <linux/fs.h>
 
@@ -89,7 +91,8 @@ struct nv_char_dev {
 
 	atomic_t opens;
 	wait_queue_head_t wq;
-	wait_queue_head_t release_wq;
+	refcount_t refs; /* publication plus successful open acquisitions */
+	struct completion drained;
 
 	umode_t dev_mode;
 	struct dentry *debugfs_dir;

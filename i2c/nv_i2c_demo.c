@@ -62,8 +62,24 @@ static ssize_t reg_store(struct device *dev, struct device_attribute *attr,
 
 static DEVICE_ATTR_RW(reg);
 
+static ssize_t set_bits_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	u8 mask;
+	int ret = kstrtou8(buf, 0, &mask);
+
+	if (ret)
+		return ret;
+	ret = nv_i2c_update_bits(demo_idev(dev), NV_I2C_DEMO_REG, mask, mask);
+	if (ret)
+		return ret;
+	return count;
+}
+static DEVICE_ATTR_WO(set_bits);
+
 static struct attribute *demo_attrs[] = {
 	&dev_attr_reg.attr,
+	&dev_attr_set_bits.attr,
 	NULL,
 };
 
@@ -76,10 +92,16 @@ static int demo_probe(struct nv_i2c_dev *dev, const struct i2c_device_id *id)
 	if (!i2c_check_functionality(dev->client->adapter, I2C_FUNC_SMBUS_BYTE_DATA))
 		return -EOPNOTSUPP;
 
-	return devm_device_add_group(nv_i2c_dev_device(dev), &demo_attr_group);
+	return sysfs_create_group(&nv_i2c_dev_device(dev)->kobj, &demo_attr_group);
+}
+
+static void demo_remove(struct nv_i2c_dev *dev)
+{
+	sysfs_remove_group(&nv_i2c_dev_device(dev)->kobj, &demo_attr_group);
 }
 
 static const struct nv_i2c_ops demo_ops = {
+	.remove = demo_remove,
 	.probe	= demo_probe,
 };
 

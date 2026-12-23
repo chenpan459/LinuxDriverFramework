@@ -14,6 +14,7 @@
 #include <linux/platform_device.h>
 #include <linux/pwm.h>
 #include <linux/slab.h>
+#include <linux/spinlock.h>
 
 #include "nv_pwm.h"
 
@@ -21,15 +22,15 @@
 #define NV_PWM_NPWM	4
 
 struct demo_chan {
+	spinlock_t lock;
 	struct pwm_state state;
 };
 
 struct demo_priv {
+	struct nv_pwm_chip chip;
 	struct demo_chan ch[NV_PWM_NPWM];
 };
 
-static struct nv_pwm_chip demo_chip;
-static struct demo_priv demo_data;
 static struct platform_device *demo_pdev;
 
 static int demo_apply(struct nv_pwm_chip *nchip, struct pwm_device *pwm,
@@ -44,7 +45,9 @@ static int demo_apply(struct nv_pwm_chip *nchip, struct pwm_device *pwm,
 	if (state->duty_cycle > state->period && state->period)
 		return -EINVAL;
 
+	spin_lock(&priv->ch[idx].lock);
 	priv->ch[idx].state = *state;
+	spin_unlock(&priv->ch[idx].lock);
 	return 0;
 }
 
@@ -57,7 +60,9 @@ static int demo_get_state(struct nv_pwm_chip *nchip, struct pwm_device *pwm,
 	if (idx >= NV_PWM_NPWM || !state)
 		return -EINVAL;
 
+	spin_lock(&priv->ch[idx].lock);
 	*state = priv->ch[idx].state;
+	spin_unlock(&priv->ch[idx].lock);
 	return 0;
 }
 
@@ -74,15 +79,21 @@ static void demo_unregister_chip(void *data)
 static int demo_plat_probe(struct platform_device *pdev)
 {
 	struct device *parent = &pdev->dev;
-	int ret;
+	struct demo_priv *priv;
+	int i, ret;
 
-	demo_chip.ops = &demo_ops;
-	demo_chip.priv = &demo_data;
-	ret = nv_pwm_chip_register(parent, &demo_chip, NV_PWM_NPWM);
+	priv = devm_kzalloc(parent, sizeof(*priv), GFP_KERNEL);
+	if (!priv)
+		return -ENOMEM;
+	for (i = 0; i < NV_PWM_NPWM; i++)
+		spin_lock_init(&priv->ch[i].lock);
+	priv->chip.ops = &demo_ops;
+	priv->chip.priv = priv;
+	ret = nv_pwm_chip_register(parent, &priv->chip, NV_PWM_NPWM);
 	if (ret)
 		return ret;
 
-	return devm_add_action_or_reset(parent, demo_unregister_chip, &demo_chip);
+	return devm_add_action_or_reset(parent, demo_unregister_chip, &priv->chip);
 }
 
 static const struct of_device_id demo_of_match[] = {

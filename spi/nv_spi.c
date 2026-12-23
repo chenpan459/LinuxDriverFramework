@@ -36,50 +36,85 @@ EXPORT_SYMBOL_GPL(nv_spi_dev_from_spi);
 
 int nv_spi_setup(struct nv_spi_dev *dev)
 {
+	int ret;
+
 	if (!dev || !dev->spi)
 		return -EINVAL;
 
-	return spi_setup(dev->spi);
+	mutex_lock(&dev->io_lock);
+	ret = spi_setup(dev->spi);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_setup);
 
 int nv_spi_set_speed(struct nv_spi_dev *dev, u32 hz)
 {
+	u32 old;
+	int ret;
+
 	if (!dev || !dev->spi || !hz)
 		return -EINVAL;
 
+	mutex_lock(&dev->io_lock);
+	old = dev->spi->max_speed_hz;
 	dev->spi->max_speed_hz = hz;
-	dev->max_speed_hz = hz;
-	return spi_setup(dev->spi);
+	ret = spi_setup(dev->spi);
+	if (ret)
+		dev->spi->max_speed_hz = old;
+	else
+		dev->max_speed_hz = dev->spi->max_speed_hz;
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_set_speed);
 
 int nv_spi_set_mode(struct nv_spi_dev *dev, u8 mode)
 {
+	u32 old;
+	int ret;
+
 	if (!dev || !dev->spi)
 		return -EINVAL;
 
+	mutex_lock(&dev->io_lock);
+	old = dev->spi->mode;
 	dev->spi->mode = mode;
-	dev->mode = mode;
-	return spi_setup(dev->spi);
+	ret = spi_setup(dev->spi);
+	if (ret)
+		dev->spi->mode = old;
+	else
+		dev->mode = dev->spi->mode;
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_set_mode);
 
 int nv_spi_write(struct nv_spi_dev *dev, const void *buf, size_t len)
 {
+	int ret;
+
 	if (!dev || !dev->spi || !buf || !len)
 		return -EINVAL;
 
-	return spi_write(dev->spi, buf, len);
+	mutex_lock(&dev->io_lock);
+	ret = spi_write(dev->spi, buf, len);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_write);
 
 int nv_spi_read(struct nv_spi_dev *dev, void *buf, size_t len)
 {
+	int ret;
+
 	if (!dev || !dev->spi || !buf || !len)
 		return -EINVAL;
 
-	return spi_read(dev->spi, buf, len);
+	mutex_lock(&dev->io_lock);
+	ret = spi_read(dev->spi, buf, len);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_read);
 
@@ -87,10 +122,15 @@ int nv_spi_write_then_read(struct nv_spi_dev *dev,
 			   const void *txbuf, unsigned n_tx,
 			   void *rxbuf, unsigned n_rx)
 {
+	int ret;
+
 	if (!dev || !dev->spi)
 		return -EINVAL;
 
-	return spi_write_then_read(dev->spi, txbuf, n_tx, rxbuf, n_rx);
+	mutex_lock(&dev->io_lock);
+	ret = spi_write_then_read(dev->spi, txbuf, n_tx, rxbuf, n_rx);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_write_then_read);
 
@@ -111,9 +151,22 @@ int nv_spi_xfer(struct nv_spi_dev *dev, const void *txbuf, void *rxbuf,
 
 	spi_message_init(&msg);
 	spi_message_add_tail(&xfer, &msg);
-	return spi_sync(dev->spi, &msg);
+	return nv_spi_message(dev, &msg);
 }
 EXPORT_SYMBOL_GPL(nv_spi_xfer);
+
+int nv_spi_message(struct nv_spi_dev *dev, struct spi_message *msg)
+{
+	int ret;
+
+	if (!dev || !dev->spi || !msg)
+		return -EINVAL;
+	mutex_lock(&dev->io_lock);
+	ret = spi_sync(dev->spi, msg);
+	mutex_unlock(&dev->io_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(nv_spi_message);
 
 static int nv_spi_probe(struct spi_device *spi)
 {
@@ -136,6 +189,7 @@ static int nv_spi_probe(struct spi_device *spi)
 	if (!dev)
 		return -ENOMEM;
 
+	mutex_init(&dev->io_lock);
 	dev->spi = spi;
 	dev->driver = drv;
 	dev->id = id;
@@ -148,8 +202,10 @@ static int nv_spi_probe(struct spi_device *spi)
 
 	if (!(drv->flags & NV_SPI_FLAG_SKIP_SPI_SETUP)) {
 		ret = nv_spi_setup(dev);
-		if (ret)
+		if (ret) {
+			spi_set_drvdata(spi, NULL);
 			return ret;
+		}
 	}
 
 	ret = drv->ops->probe(dev, id);

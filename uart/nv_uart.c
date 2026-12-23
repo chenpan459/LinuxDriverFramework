@@ -18,39 +18,63 @@ struct nv_uart_port *nv_uart_port_from_port(struct uart_port *port)
 }
 EXPORT_SYMBOL_GPL(nv_uart_port_from_port);
 
-int nv_uart_push_rx(struct nv_uart_port *np, const unsigned char *buf,
-		    int count)
+int nv_uart_push_rx_locked(struct nv_uart_port *np, const unsigned char *buf,
+			   int count)
 {
 	struct uart_port *port;
-	struct tty_port *tport;
-	unsigned long flags;
-	int i, pushed = 0;
+	struct tty_port *tty;
+	int pushed;
 
 	if (!np || !buf || count <= 0)
 		return -EINVAL;
-
 	port = &np->port;
-	if (!port->state)
+	lockdep_assert_held(&port->lock);
+	if (np->removing || !np->active || !port->state)
 		return -ENODEV;
-
-	tport = &port->state->port;
-
-	spin_lock_irqsave(&port->lock, flags);
-	for (i = 0; i < count; i++) {
-		uart_insert_char(port, 0, 0, buf[i], TTY_NORMAL);
-		pushed++;
-	}
-	spin_unlock_irqrestore(&port->lock, flags);
-
-	tty_flip_buffer_push(tport);
+	if (!np->rx_enabled)
+		return -EAGAIN;
+	tty = &port->state->port;
+	pushed = tty_insert_flip_string(tty, buf, count);
+	port->icount.rx += pushed;
+	port->icount.buf_overrun += count - pushed;
+	if (pushed)
+		tty_flip_buffer_push(tty);
 	return pushed;
+}
+EXPORT_SYMBOL_GPL(nv_uart_push_rx_locked);
+
+int nv_uart_push_rx(struct nv_uart_port *np, const unsigned char *buf,
+		    int count)
+{
+	unsigned long flags;
+	int ret;
+
+	if (!np)
+		return -EINVAL;
+	spin_lock_irqsave(&np->port.lock, flags);
+	ret = nv_uart_push_rx_locked(np, buf, count);
+	spin_unlock_irqrestore(&np->port.lock, flags);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_uart_push_rx);
 
+void nv_uart_write_wakeup_locked(struct nv_uart_port *np)
+{
+	lockdep_assert_held(&np->port.lock);
+	if (np->active && !np->removing && np->port.state)
+		uart_write_wakeup(&np->port);
+}
+EXPORT_SYMBOL_GPL(nv_uart_write_wakeup_locked);
+
 void nv_uart_write_wakeup(struct nv_uart_port *np)
 {
-	if (np)
-		uart_write_wakeup(&np->port);
+	unsigned long flags;
+
+	if (!np)
+		return;
+	spin_lock_irqsave(&np->port.lock, flags);
+	nv_uart_write_wakeup_locked(np);
+	spin_unlock_irqrestore(&np->port.lock, flags);
 }
 EXPORT_SYMBOL_GPL(nv_uart_write_wakeup);
 
@@ -101,16 +125,20 @@ static void nv_uart_start_tx(struct uart_port *port)
 {
 	struct nv_uart_port *np = nv_uart_np(port);
 
-	if (np && np->ops && np->ops->start_tx)
+	if (np && !np->removing && np->ops && np->ops->start_tx)
 		np->ops->start_tx(np);
 }
 
 static void nv_uart_stop_rx(struct uart_port *port)
 {
+	lockdep_assert_held(&port->lock);
+	nv_uart_np(port)->rx_enabled = false;
 }
 
 static void nv_uart_start_rx(struct uart_port *port)
 {
+	lockdep_assert_held(&port->lock);
+	nv_uart_np(port)->rx_enabled = true;
 }
 
 static void nv_uart_enable_ms(struct uart_port *port)
@@ -120,17 +148,35 @@ static void nv_uart_enable_ms(struct uart_port *port)
 static int nv_uart_startup(struct uart_port *port)
 {
 	struct nv_uart_port *np = nv_uart_np(port);
+	unsigned long flags;
+	int ret = 0;
 
-	if (np && np->ops && np->ops->startup)
-		return np->ops->startup(np);
-
-	return 0;
+	spin_lock_irqsave(&port->lock, flags);
+	if (np->removing)
+		ret = -ENODEV;
+	else
+		np->active = np->rx_enabled = true;
+	spin_unlock_irqrestore(&port->lock, flags);
+	if (ret)
+		return ret;
+	if (np->ops && np->ops->startup)
+		ret = np->ops->startup(np);
+	if (ret) {
+		spin_lock_irqsave(&port->lock, flags);
+		np->active = false;
+		spin_unlock_irqrestore(&port->lock, flags);
+	}
+	return ret;
 }
 
 static void nv_uart_shutdown(struct uart_port *port)
 {
 	struct nv_uart_port *np = nv_uart_np(port);
+	unsigned long flags;
 
+	spin_lock_irqsave(&port->lock, flags);
+	np->active = false;
+	spin_unlock_irqrestore(&port->lock, flags);
 	if (np && np->ops && np->ops->shutdown)
 		np->ops->shutdown(np);
 }
@@ -212,6 +258,8 @@ int nv_uart_port_add(struct nv_uart_driver *drv, struct nv_uart_port *np,
 	port->fifosize = np->fifosize ? np->fifosize : 16;
 	port->flags = UPF_FIXED_TYPE;
 
+	np->active = false;
+	np->removing = false;
 	np->driver = drv;
 	np->line = line;
 
@@ -226,9 +274,14 @@ EXPORT_SYMBOL_GPL(nv_uart_port_add);
 
 void nv_uart_port_remove(struct nv_uart_driver *drv, struct nv_uart_port *np)
 {
+	unsigned long flags;
+
 	if (!drv || !np || !np->added)
 		return;
 
+	spin_lock_irqsave(&np->port.lock, flags);
+	np->removing = true;
+	spin_unlock_irqrestore(&np->port.lock, flags);
 	uart_remove_one_port(&drv->uart_drv, &np->port);
 	np->added = false;
 }

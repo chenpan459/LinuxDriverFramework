@@ -25,3 +25,20 @@ echo nv_i2c_demo 0x50 > "$bus/new_device"
 created=1
 test -f "$client/reg"
 "$BIN/nv_test_i2c" "$client"
+
+# Disjoint concurrent updates must preserve bits written by other tasks.
+echo 0 > "$client/reg"
+pids=
+for mask in 1 2 4 8 16 32 64 128; do
+	(echo "$mask" > "$client/set_bits") &
+	pids="$pids $!"
+done
+failed=0
+for pid in $pids; do
+	wait "$pid" || failed=1
+done
+test "$failed" = 0 && test "$(cat "$client/reg")" = 0xff || {
+	echo "FAIL: concurrent I2C updates" >&2
+	exit 1
+}
+echo "PASS: concurrent I2C bit updates"

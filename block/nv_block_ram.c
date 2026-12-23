@@ -17,6 +17,7 @@
 #include <linux/slab.h>
 
 #include "nv_block.h"
+#include "nv_ram_io.h"
 
 #define RAM_DISK_NAME	"nv_ram"
 #define RAM_DEFAULT_MB	8
@@ -25,7 +26,7 @@
 struct ram_priv {
 	void *data;
 	sector_t sectors;
-	spinlock_t lock;
+	struct nv_ram_locks locks;
 };
 
 static struct nv_block_driver ram_driver;
@@ -41,7 +42,6 @@ static blk_status_t ram_submit_bio(struct nv_block_dev *dev, struct bio *bio)
 	struct ram_priv *priv = dev->priv;
 	struct bio_vec bvec;
 	struct bvec_iter iter;
-	unsigned long flags;
 
 	if (!priv || !priv->data)
 		return BLK_STS_IOERR;
@@ -49,18 +49,12 @@ static blk_status_t ram_submit_bio(struct nv_block_dev *dev, struct bio *bio)
 	bio_for_each_segment(bvec, bio, iter) {
 		sector_t start = iter.bi_sector;
 		size_t len = bvec.bv_len;
-		void *buf = bvec_virt(&bvec);
-		size_t offset = start * RAM_BLOCK_SIZE;
 
-		if (start + (len >> 9) > priv->sectors)
+		if (start >= priv->sectors || len > (priv->sectors - start) << 9)
 			return BLK_STS_IOERR;
 
-		spin_lock_irqsave(&priv->lock, flags);
-		if (bio_data_dir(bio) == WRITE)
-			memcpy(priv->data + offset, buf, len);
-		else
-			memcpy(buf, priv->data + offset, len);
-		spin_unlock_irqrestore(&priv->lock, flags);
+		nv_ram_copy(&priv->locks, priv->data, start * RAM_BLOCK_SIZE,
+			    &bvec, bio_data_dir(bio) == WRITE);
 	}
 
 	return BLK_STS_OK;
@@ -86,7 +80,7 @@ static int __init ram_init(void)
 	ram_data.data = kvzalloc(sectors * RAM_BLOCK_SIZE, GFP_KERNEL);
 	if (!ram_data.data)
 		return -ENOMEM;
-	spin_lock_init(&ram_data.lock);
+	nv_ram_init(&ram_data.locks);
 
 	ram_driver.name = "nv_block_ram";
 	ram_driver.owner = THIS_MODULE;

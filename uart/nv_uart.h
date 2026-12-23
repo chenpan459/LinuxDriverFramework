@@ -42,6 +42,9 @@ struct nv_uart_port {
 	unsigned int fifosize;
 	int line;
 	bool added;
+	bool active; /* port.lock protects active, rx_enabled and removing */
+	bool rx_enabled;
+	bool removing;
 };
 
 /**
@@ -69,6 +72,10 @@ void nv_uart_port_remove(struct nv_uart_driver *drv, struct nv_uart_port *port);
 
 struct nv_uart_port *nv_uart_port_from_port(struct uart_port *port);
 
+/* IRQ callers already holding port.lock must use the locked variants. */
+int nv_uart_push_rx_locked(struct nv_uart_port *port, const unsigned char *buf,
+			   int count);
+void nv_uart_write_wakeup_locked(struct nv_uart_port *port);
 int nv_uart_push_rx(struct nv_uart_port *port, const unsigned char *buf,
 		    int count);
 void nv_uart_write_wakeup(struct nv_uart_port *port);

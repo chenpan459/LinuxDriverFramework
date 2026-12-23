@@ -68,6 +68,7 @@ for path in sources:
         require((path.parent / header).is_file(), f"{path}: missing {header}")
 shell = shutil.which("sh")
 if shell:
+    subprocess.run([shell, "-n"], input=read(root / "build.sh").encode(), check=True)
     for folder in ("app", "scripts", "tests"):
         for path in (root / folder).glob("*.sh"):
             subprocess.run([shell, "-n"], input=read(path).encode(),

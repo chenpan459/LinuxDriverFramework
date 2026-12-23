@@ -37,6 +37,8 @@ struct rx_slot {
 };
 
 struct demo_priv {
+	/* USB core serializes probe, PM and disconnect for this interface. */
+	bool paused;
 	unsigned int count;
 	struct rx_slot slots[8];
 };
@@ -72,9 +74,9 @@ static void rx_submit(struct work_struct *work)
 		if (slot->status == -EPIPE)
 			ret = usb_clear_halt(urb->dev, urb->pipe);
 	}
-	if (!ret)
+	if (!ret && READ_ONCE(slot->running))
 		ret = usb_submit_urb(urb, GFP_KERNEL);
-	if (ret) {
+	if (ret && READ_ONCE(slot->running)) {
 		slot->status = ret;
 		schedule_delayed_work(&slot->retry, msecs_to_jiffies(100));
 	}
@@ -85,13 +87,16 @@ static void rx_stop(struct nv_usb_dev *dev)
 	struct demo_priv *p = dev->priv;
 	unsigned int i;
 
+	if (p->paused)
+		return;
+	p->paused = true;
+	for (i = 0; i < p->count; i++)
+		WRITE_ONCE(p->slots[i].running, false);
 	for (i = 0; i < p->count; i++) {
 		struct rx_slot *slot = &p->slots[i];
 
-		WRITE_ONCE(slot->running, false);
-		cancel_delayed_work_sync(&slot->retry);
-		usb_kill_urb(slot->urb);
-		/* A completing URB may have queued work during the first cancel. */
+		/* Reject racing submissions until resume, then drain queued retries. */
+		usb_poison_urb(slot->urb);
 		cancel_delayed_work_sync(&slot->retry);
 	}
 }
@@ -110,11 +115,14 @@ static int rx_resume(struct nv_usb_dev *dev)
 	for (i = 0; i < p->count; i++) {
 		struct rx_slot *slot = &p->slots[i];
 
+		if (p->paused)
+			usb_unpoison_urb(slot->urb);
 		slot->errors = 0;
 		slot->status = 0;
 		WRITE_ONCE(slot->running, true);
 		schedule_delayed_work(&slot->retry, 0);
 	}
+	p->paused = false;
 	return 0;
 }
 

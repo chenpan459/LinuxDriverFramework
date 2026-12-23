@@ -40,5 +40,5 @@ matrix:
 kunit: compiler
 	@grep -Eq '^CONFIG_KUNIT=[ym]' "$(KERNEL_SRC)/.config" || { echo "CONFIG_KUNIT required"; exit 1; }
 	mkdir -p build/kunit
-	cp tests/Kbuild tests/nv_fifo_kunit.c char/nv_fifo_*.h build/kunit/
+	cp tests/Kbuild tests/nv_fifo_kunit.c char/nv_fifo_*.h block/nv_ram_io.h build/kunit/
 	$(MAKE) -C "$(KERNEL_SRC)" M="$(CURDIR)/build/kunit" $(if $(kernel_cc),CC="$(kernel_cc)") modules

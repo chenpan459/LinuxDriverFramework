@@ -28,75 +28,134 @@ EXPORT_SYMBOL_GPL(nv_i2c_dev_from_client);
 
 int nv_i2c_read(struct nv_i2c_dev *dev, u8 *buf, int len)
 {
+	int ret;
+
 	if (!dev || !dev->client || !buf || len <= 0)
 		return -EINVAL;
 
-	return i2c_master_recv(dev->client, buf, len);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_master_recv(dev->client, buf, len);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_read);
 
 int nv_i2c_write(struct nv_i2c_dev *dev, const u8 *buf, int len)
 {
+	int ret;
+
 	if (!dev || !dev->client || !buf || len <= 0)
 		return -EINVAL;
 
-	return i2c_master_send(dev->client, buf, len);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_master_send(dev->client, buf, len);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_write);
 
 int nv_i2c_smbus_read_byte(struct nv_i2c_dev *dev)
 {
+	int ret;
+
 	if (!dev || !dev->client)
 		return -EINVAL;
 
-	return i2c_smbus_read_byte(dev->client);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_read_byte(dev->client);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_smbus_read_byte);
 
 int nv_i2c_smbus_write_byte(struct nv_i2c_dev *dev, u8 value)
 {
+	int ret;
+
 	if (!dev || !dev->client)
 		return -EINVAL;
 
-	return i2c_smbus_write_byte(dev->client, value);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_write_byte(dev->client, value);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_smbus_write_byte);
 
 int nv_i2c_smbus_read_byte_data(struct nv_i2c_dev *dev, u8 command)
 {
+	int ret;
+
 	if (!dev || !dev->client)
 		return -EINVAL;
 
-	return i2c_smbus_read_byte_data(dev->client, command);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_read_byte_data(dev->client, command);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_smbus_read_byte_data);
 
 int nv_i2c_smbus_write_byte_data(struct nv_i2c_dev *dev, u8 command, u8 value)
 {
+	int ret;
+
 	if (!dev || !dev->client)
 		return -EINVAL;
 
-	return i2c_smbus_write_byte_data(dev->client, command, value);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_write_byte_data(dev->client, command, value);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_smbus_write_byte_data);
 
 int nv_i2c_smbus_read_word_data(struct nv_i2c_dev *dev, u8 command)
 {
+	int ret;
+
 	if (!dev || !dev->client)
 		return -EINVAL;
 
-	return i2c_smbus_read_word_data(dev->client, command);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_read_word_data(dev->client, command);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_smbus_read_word_data);
 
 int nv_i2c_smbus_write_word_data(struct nv_i2c_dev *dev, u8 command, u16 value)
 {
+	int ret;
+
 	if (!dev || !dev->client)
 		return -EINVAL;
 
-	return i2c_smbus_write_word_data(dev->client, command, value);
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_write_word_data(dev->client, command, value);
+	mutex_unlock(&dev->io_lock);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_i2c_smbus_write_word_data);
+
+/* Serialize the register read/modify/write against other nv_i2c helpers. */
+int nv_i2c_update_bits(struct nv_i2c_dev *dev, u8 reg, u8 mask, u8 value)
+{
+	int ret;
+	u8 next;
+
+	if (!dev || !dev->client)
+		return -EINVAL;
+	mutex_lock(&dev->io_lock);
+	ret = i2c_smbus_read_byte_data(dev->client, reg);
+	if (ret >= 0) {
+		next = (ret & ~mask) | (value & mask);
+		ret = next == ret ? 0 : i2c_smbus_write_byte_data(dev->client, reg, next);
+	}
+	mutex_unlock(&dev->io_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(nv_i2c_update_bits);
 
 static int nv_i2c_probe(struct i2c_client *client)
 {
@@ -117,6 +176,7 @@ static int nv_i2c_probe(struct i2c_client *client)
 	if (!dev)
 		return -ENOMEM;
 
+	mutex_init(&dev->io_lock);
 	dev->client = client;
 	dev->driver = drv;
 	dev->id = id;

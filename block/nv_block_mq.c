@@ -6,10 +6,12 @@
 #include <linux/vmalloc.h>
 #include "../common/nv_compat.h"
 
+#include "nv_ram_io.h"
+
 #define RAM_SIZE SZ_16M
 static u8 *ram;
 static struct gendisk *disk;
-static DEFINE_SPINLOCK(ram_lock);
+static struct nv_ram_locks ram_locks;
 
 static blk_status_t ram_queue(struct blk_mq_hw_ctx *hctx,
 			     const struct blk_mq_queue_data *bd)
@@ -29,15 +31,7 @@ static blk_status_t ram_queue(struct blk_mq_hw_ctx *hctx,
 	blk_mq_start_request(rq);
 	off = blk_rq_pos(rq) << SECTOR_SHIFT;
 	rq_for_each_segment(bv, rq, iter) {
-		void *base = kmap_local_page(bv.bv_page);
-
-		spin_lock(&ram_lock);
-		if (op == REQ_OP_WRITE)
-			memcpy(ram + off, base + bv.bv_offset, bv.bv_len);
-		else
-			memcpy(base + bv.bv_offset, ram + off, bv.bv_len);
-		spin_unlock(&ram_lock);
-		kunmap_local(base);
+		nv_ram_copy(&ram_locks, ram, off, &bv, op == REQ_OP_WRITE);
 		off += bv.bv_len;
 	}
 	blk_mq_end_request(rq, BLK_STS_OK);
@@ -57,6 +51,7 @@ static int __init ram_init(void)
 {
 	int ret;
 
+	nv_ram_init(&ram_locks);
 	ram = vzalloc(RAM_SIZE);
 	if (!ram)
 		return -ENOMEM;

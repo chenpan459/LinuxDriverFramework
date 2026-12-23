@@ -45,7 +45,7 @@ static int demo_read_raw(struct nv_adc_dev *dev, struct iio_chan_spec const *cha
 	if (mask != IIO_CHAN_INFO_RAW)
 		return -EINVAL;
 
-	*val = priv->raw[chan->channel];
+	*val = READ_ONCE(priv->raw[chan->channel]);
 	return IIO_VAL_INT;
 }
 
@@ -60,7 +60,7 @@ static int demo_write_raw(struct nv_adc_dev *dev, struct iio_chan_spec const *ch
 	if (mask != IIO_CHAN_INFO_RAW)
 		return -EINVAL;
 
-	priv->raw[chan->channel] = val;
+	WRITE_ONCE(priv->raw[chan->channel], val);
 	return 0;
 }
 

@@ -25,3 +25,4 @@ Module.symvers
 *.so
 *.out
 *.dtbo
+__pycache__/
