@@ -145,6 +145,8 @@ sudo build/bin/nv_test_i2c_sysfs
 | 采样和控制 | [adc](adc/)、[pwm](pwm/)、[platform](platform/)（GPIO、中断、按键和 LED） |
 | 其他 | [dma](dma/)、[rtc](rtc/)（DS1307 和 Regmap）、[watchdog](watchdog/) |
 
+SDIO 位于可选扩展目录 [bus/sdio](bus/sdio/)，使用 `make sdio`、`make driver-sdio` 和 `make test-sdio` 构建或测试。它不进入默认 15 子系统构建，以便未启用 MMC/SDIO 的目标内核仍可构建主工程。
+
 ## 增加设备
 
 例如将 `i2c/nv_i2c_sensor.c` 加入项目，在 [i2c/Makefile](i2c/Makefile) 的 `modules_i2c` 追加 `nv_i2c_sensor`。测试程序放在 app 下，在 `apps_i2c` 追加不带后缀的名称。运行 `make check` 和 `make i2c`。新增子系统还需在顶层 SUBDIRS 中登记。
@@ -179,6 +181,8 @@ make matrix KERNEL_TREES="/path/to/kernel1/build /path/to/kernel2/build"
 构建矩阵按构建树隔离输出到 build/matrix，遇到失败停止。KUnit 测试模块加载后从内核日志查看 nv_fifo 和 nv_ram 测试结果。不同内核版本和发行版的接口差异仍需逐一编译验证。
 
 ## 并发与卸载
+
+框架层统一遵循以下生命周期：先注册并发布资源，运行期间由设备 owner 保持模块引用；注销时先禁止新请求，再停止硬件请求源，最后排空 open 文件、bio、URB、IRQ 或工作项，完成后才释放私有数据。`remove`/`shutdown` 回调负责停止硬件，框架负责公共子系统对象和已登记资源的撤销。
 
 - 字符设备撤销发布后，已打开文件的 poll 会收到挂断，后续读写返回 ENODEV。最后一个文件或映射释放前，解绑会等待。tests/hotplug.py 只对示例创建的虚拟 nv-char-plat 进行解绑和重绑，发现固件设备则跳过。
 - USB 挂起和拔出先停止接收、禁止 URB 再提交，再同步撤销工作项。恢复时重新允许提交。PCI EDU 自测仅在实际传输阶段启用总线主控，超时后停止接受完成事件，关闭总线主控并同步释放中断。

@@ -13,6 +13,10 @@ struct nv_wdt {
 	bool level;
 };
 
+static bool nowayout;
+module_param(nowayout, bool, 0644);
+MODULE_PARM_DESC(nowayout, "Keep the external watchdog running after close");
+
 static int nv_ping(struct watchdog_device *wdd)
 {
 	struct nv_wdt *wd = watchdog_get_drvdata(wdd);
@@ -75,6 +79,7 @@ static int nv_probe(struct platform_device *pdev)
 	wd->wdd.min_timeout = seconds;
 	wd->wdd.max_timeout = seconds;
 	wd->wdd.timeout = seconds;
+	watchdog_set_nowayout(&wd->wdd, nowayout);
 	watchdog_set_drvdata(&wd->wdd, wd);
 	watchdog_stop_on_reboot(&wd->wdd);
 	watchdog_stop_on_unregister(&wd->wdd);

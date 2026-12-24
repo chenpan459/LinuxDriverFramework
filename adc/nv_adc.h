@@ -8,6 +8,7 @@
 #include <linux/device.h>
 #include <linux/iio/iio.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/types.h>
 
 struct nv_adc_dev;
@@ -36,6 +37,7 @@ struct nv_adc_dev {
 	struct iio_dev *indio_dev;
 	const struct nv_adc_ops *ops;
 	void *priv;
+	struct mutex io_lock;
 	bool registered;
 };
 

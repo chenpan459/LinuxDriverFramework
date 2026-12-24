@@ -30,7 +30,7 @@ sudo rmmod nv_net_core
 - **`nv_net_dev`**：网卡实例（`netdev`、`priv`）
 - **`nv_net_ops`**：回调；发送路径需实现 **`start_xmit`**，其余可选：`open`、`stop`、`set_mac_address`、`change_mtu`、`set_rx_mode`、`ioctl`、`get_stats64`
 
-未提供 `open`/`stop` 时，框架默认启停 TX 队列；未提供 `start_xmit` 时丢弃报文。
+未提供 `open`/`stop` 时，框架默认启停 TX 队列。`start_xmit` 是必需回调，缺失时注册直接失败；设备 owner 在接口 up 期间保持模块引用。
 
 ### `nv_net_device_register` 参数
 

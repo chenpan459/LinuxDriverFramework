@@ -157,6 +157,20 @@ int nv_i2c_update_bits(struct nv_i2c_dev *dev, u8 reg, u8 mask, u8 value)
 }
 EXPORT_SYMBOL_GPL(nv_i2c_update_bits);
 
+int nv_i2c_transfer(struct nv_i2c_dev *dev, struct i2c_msg *msgs, int num)
+{
+	int ret;
+
+	if (!dev || !dev->client || !msgs || num <= 0)
+		return -EINVAL;
+
+	mutex_lock(&dev->io_lock);
+	ret = i2c_transfer(dev->client->adapter, msgs, num);
+	mutex_unlock(&dev->io_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(nv_i2c_transfer);
+
 static int nv_i2c_probe(struct i2c_client *client)
 {
 	struct nv_i2c_driver *drv;
@@ -182,6 +196,8 @@ static int nv_i2c_probe(struct i2c_client *client)
 	dev->id = id;
 	dev->adapter_nr = client->adapter->nr;
 	dev->addr = client->addr;
+	if (drv->flags & NV_I2C_FLAG_USE_10BIT_ADDR)
+		client->flags |= I2C_CLIENT_TEN;
 	i2c_set_clientdata(client, dev);
 
 	ret = drv->ops->probe(dev, id);

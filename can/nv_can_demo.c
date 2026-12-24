@@ -34,7 +34,10 @@ static const struct can_bittiming_const demo_btc = {
 	.brp_inc	= 1,
 };
 
-static struct nv_can_dev demo_dev = { .clock_hz = 16000000 };
+static struct nv_can_dev demo_dev = {
+	.owner = THIS_MODULE,
+	.clock_hz = 16000000,
+};
 
 static int demo_set_mode(struct nv_can_dev *dev, enum can_mode mode)
 {

@@ -27,11 +27,15 @@ static int nv_adc_read_raw(struct iio_dev *indio_dev,
 			   int *val, int *val2, long mask)
 {
 	struct nv_adc_dev *adev = nv_adc_dev_from_indio(indio_dev);
+	int ret;
 
 	if (!adev || !adev->ops || !adev->ops->read_raw)
 		return -ENODEV;
 
-	return adev->ops->read_raw(adev, chan, val, val2, mask);
+	mutex_lock(&adev->io_lock);
+	ret = adev->ops->read_raw(adev, chan, val, val2, mask);
+	mutex_unlock(&adev->io_lock);
+	return ret;
 }
 
 static int nv_adc_write_raw(struct iio_dev *indio_dev,
@@ -39,11 +43,15 @@ static int nv_adc_write_raw(struct iio_dev *indio_dev,
 			    int val, int val2, long mask)
 {
 	struct nv_adc_dev *adev = nv_adc_dev_from_indio(indio_dev);
+	int ret;
 
 	if (!adev || !adev->ops || !adev->ops->write_raw)
-		return -ENODEV;
+		return -EOPNOTSUPP;
 
-	return adev->ops->write_raw(adev, chan, val, val2, mask);
+	mutex_lock(&adev->io_lock);
+	ret = adev->ops->write_raw(adev, chan, val, val2, mask);
+	mutex_unlock(&adev->io_lock);
+	return ret;
 }
 
 static const struct iio_info nv_adc_iio_info = {
@@ -67,6 +75,7 @@ int nv_adc_register(struct device *parent, struct nv_adc_dev *adev,
 
 	if (adev->registered)
 		return -EBUSY;
+	mutex_init(&adev->io_lock);
 
 	indio = iio_device_alloc(parent, sizeof(*priv));
 	if (!indio)

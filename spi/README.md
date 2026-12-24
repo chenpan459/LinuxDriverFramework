@@ -30,7 +30,7 @@ sudo build/bin/nv_test_spi_sysfs
 | `nv_spi_write` / `nv_spi_read` | 同步读写 |
 | `nv_spi_write_then_read` | 写后读 |
 | `nv_spi_xfer` | 单次全双工传输 |
-| `nv_spi_set_speed` / `nv_spi_set_mode` | 运行时参数 |
+| `nv_spi_set_speed` / `nv_spi_set_mode` / `nv_spi_set_bits_per_word` | 运行时参数 |
 
 ### nv_spi_ops
 

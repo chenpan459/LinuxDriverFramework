@@ -53,6 +53,7 @@ static const struct nv_can_ops my_ops = {
 };
 
 my_dev.clock_hz = 16000000; /* 按硬件时钟填写 */
+my_dev.owner = THIS_MODULE;
 nv_can_netdev_register(&my_dev, "mycan0", &my_ops, priv, &my_btc, 0);
 ```
 

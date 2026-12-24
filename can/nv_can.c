@@ -21,7 +21,9 @@ EXPORT_SYMBOL_GPL(nv_can_ndpriv);
 
 struct can_priv *nv_can_cpriv(struct net_device *netdev)
 {
-	return netdev_priv(netdev);
+	struct nv_can_netdev_priv *np = nv_can_ndpriv(netdev);
+
+	return np ? &np->can : NULL;
 }
 EXPORT_SYMBOL_GPL(nv_can_cpriv);
 
@@ -96,19 +98,40 @@ static int nv_can_do_set_bittiming(struct net_device *netdev)
 
 static int nv_can_open(struct net_device *netdev)
 {
+	struct nv_can_dev *ncan = nv_can_dev_from_netdev(netdev);
 	int ret = open_candev(netdev);
 
 	if (ret)
 		return ret;
+	if (!ncan || !ncan->owner || !try_module_get(ncan->owner)) {
+		close_candev(netdev);
+		return -ENODEV;
+	}
+	ncan->module_ref = true;
+	ret = nv_can_do_set_mode(netdev, CAN_MODE_START);
+	if (ret) {
+		ncan->module_ref = false;
+		module_put(ncan->owner);
+		close_candev(netdev);
+		return ret;
+	}
 	netif_start_queue(netdev);
 	return 0;
 }
 
 static int nv_can_close(struct net_device *netdev)
 {
+	struct nv_can_dev *ncan = nv_can_dev_from_netdev(netdev);
+	int ret;
+
 	netif_stop_queue(netdev);
+	ret = nv_can_do_set_mode(netdev, CAN_MODE_STOP);
 	close_candev(netdev);
-	return 0;
+	if (ncan && ncan->module_ref) {
+		ncan->module_ref = false;
+		module_put(ncan->owner);
+	}
+	return ret;
 }
 
 static netdev_tx_t nv_can_start_xmit(struct sk_buff *skb,
@@ -142,6 +165,8 @@ int nv_can_netdev_register(struct nv_can_dev *dev, const char *ifname,
 
 	if (!dev || !ifname || !ops || !ops->start_xmit)
 		return -EINVAL;
+	if (!dev->owner)
+		return -EINVAL;
 
 	if (btc && !dev->clock_hz)
 		return -EINVAL;
@@ -170,7 +195,7 @@ int nv_can_netdev_register(struct nv_can_dev *dev, const char *ifname,
 	cpriv->bittiming_const = btc;
 	cpriv->do_set_mode = nv_can_do_set_mode;
 	cpriv->do_set_bittiming = nv_can_do_set_bittiming;
-	cpriv->ctrlmode_supported = CAN_CTRLMODE_LOOPBACK;
+	cpriv->ctrlmode_supported = dev->ctrlmode_supported ?: CAN_CTRLMODE_LOOPBACK;
 
 	ret = register_candev(netdev);
 	if (ret) {
@@ -191,6 +216,10 @@ void nv_can_netdev_unregister(struct nv_can_dev *dev)
 		return;
 
 	unregister_candev(dev->netdev);
+	if (dev->module_ref) {
+		dev->module_ref = false;
+		module_put(dev->owner);
+	}
 	free_candev(dev->netdev);
 	dev->netdev = NULL;
 	dev->registered = false;

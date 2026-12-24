@@ -163,7 +163,7 @@ static int nv_uart_startup(struct uart_port *port)
 		ret = np->ops->startup(np);
 	if (ret) {
 		spin_lock_irqsave(&port->lock, flags);
-		np->active = false;
+		np->active = np->rx_enabled = false;
 		spin_unlock_irqrestore(&port->lock, flags);
 	}
 	return ret;
@@ -175,7 +175,7 @@ static void nv_uart_shutdown(struct uart_port *port)
 	unsigned long flags;
 
 	spin_lock_irqsave(&port->lock, flags);
-	np->active = false;
+	np->active = np->rx_enabled = false;
 	spin_unlock_irqrestore(&port->lock, flags);
 	if (np && np->ops && np->ops->shutdown)
 		np->ops->shutdown(np);
@@ -207,11 +207,19 @@ static void nv_uart_config_port(struct uart_port *port, int flags)
 
 static int nv_uart_request_port(struct uart_port *port)
 {
+	struct nv_uart_port *np = nv_uart_np(port);
+
+	if (np && np->ops && np->ops->request_port)
+		return np->ops->request_port(np);
 	return 0;
 }
 
 static void nv_uart_release_port(struct uart_port *port)
 {
+	struct nv_uart_port *np = nv_uart_np(port);
+
+	if (np && np->ops && np->ops->release_port)
+		np->ops->release_port(np);
 }
 
 static const struct uart_ops nv_uart_core_ops = {
@@ -252,11 +260,16 @@ int nv_uart_port_add(struct nv_uart_driver *drv, struct nv_uart_port *np,
 	port->ops = &nv_uart_core_ops;
 	port->type = np->type;
 	port->dev = np->parent;
-	port->iotype = UPIO_MEM;
+	port->irq = np->irq;
+	port->irqflags = np->irqflags;
+	port->iobase = np->iobase;
+	port->membase = np->membase;
+	port->iotype = np->iotype ? np->iotype : UPIO_MEM;
+	port->regshift = np->regshift;
 	port->line = line;
 	port->uartclk = np->uartclk ? np->uartclk : 1843200;
 	port->fifosize = np->fifosize ? np->fifosize : 16;
-	port->flags = UPF_FIXED_TYPE;
+	port->flags = np->port_flags | UPF_FIXED_TYPE;
 
 	np->active = false;
 	np->removing = false;

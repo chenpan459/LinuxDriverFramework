@@ -25,6 +25,8 @@ struct nv_uart_port_ops {
 	void (*stop_tx)(struct nv_uart_port *port);
 	unsigned int (*get_mctrl)(struct nv_uart_port *port);
 	void (*set_mctrl)(struct nv_uart_port *port, unsigned int mctrl);
+	int (*request_port)(struct nv_uart_port *port);
+	void (*release_port)(struct nv_uart_port *port);
 };
 
 /**
@@ -38,6 +40,13 @@ struct nv_uart_port {
 
 	struct device *parent;
 	unsigned int type;
+	unsigned int irq;
+	unsigned long irqflags;
+	unsigned long iobase;
+	unsigned char __iomem *membase;
+	unsigned char iotype;
+	unsigned char regshift;
+	upf_t port_flags;
 	unsigned int uartclk;
 	unsigned int fifosize;
 	int line;

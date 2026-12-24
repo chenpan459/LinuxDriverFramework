@@ -65,6 +65,7 @@ int nv_spi_message(struct nv_spi_dev *dev, struct spi_message *msg);
 int nv_spi_setup(struct nv_spi_dev *dev);
 int nv_spi_set_speed(struct nv_spi_dev *dev, u32 hz);
 int nv_spi_set_mode(struct nv_spi_dev *dev, u8 mode);
+int nv_spi_set_bits_per_word(struct nv_spi_dev *dev, u8 bits);
 
 int nv_spi_write(struct nv_spi_dev *dev, const void *buf, size_t len);
 int nv_spi_read(struct nv_spi_dev *dev, void *buf, size_t len);

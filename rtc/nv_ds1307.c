@@ -40,17 +40,21 @@ static int nv_set_time(struct device *dev, struct rtc_time *tm)
 	struct regmap *map = dev_get_drvdata(dev);
 	struct rtc_time normalized;
 	u8 b[7];
+	int ret;
 
 	if (tm->tm_year < 100 || tm->tm_year > 199)
 		return -ERANGE;
+	ret = rtc_valid_tm(tm);
+	if (ret)
+		return ret;
 	rtc_time64_to_tm(rtc_tm_to_time64(tm), &normalized);
-	b[0] = bin2bcd(tm->tm_sec);
-	b[1] = bin2bcd(tm->tm_min);
-	b[2] = bin2bcd(tm->tm_hour);
+	b[0] = bin2bcd(normalized.tm_sec);
+	b[1] = bin2bcd(normalized.tm_min);
+	b[2] = bin2bcd(normalized.tm_hour);
 	b[3] = normalized.tm_wday + 1;
-	b[4] = bin2bcd(tm->tm_mday);
-	b[5] = bin2bcd(tm->tm_mon + 1);
-	b[6] = bin2bcd(tm->tm_year - 100);
+	b[4] = bin2bcd(normalized.tm_mday);
+	b[5] = bin2bcd(normalized.tm_mon + 1);
+	b[6] = bin2bcd(normalized.tm_year - 100);
 	return regmap_bulk_write(map, 0, b, sizeof(b));
 }
 

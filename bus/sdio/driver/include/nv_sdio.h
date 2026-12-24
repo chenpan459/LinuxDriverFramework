@@ -18,6 +18,8 @@ struct nv_sdio_driver;
 struct nv_sdio_ops {
 	int (*probe)(struct nv_sdio_dev *dev, const struct sdio_device_id *id);
 	void (*remove)(struct nv_sdio_dev *dev);
+	int (*suspend)(struct nv_sdio_dev *dev);
+	int (*resume)(struct nv_sdio_dev *dev);
 };
 
 /**
@@ -34,6 +36,8 @@ struct nv_sdio_dev {
 	unsigned short vendor;
 	unsigned short device;
 	unsigned int block_size;
+	bool enabled;
+	bool irq_claimed;
 };
 
 /**

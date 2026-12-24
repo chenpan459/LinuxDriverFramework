@@ -36,13 +36,16 @@ struct nv_can_netdev_priv {
  */
 struct nv_can_dev {
 	struct net_device *netdev;
+	struct module *owner;
 	const struct nv_can_ops *ops;
 	void *priv;
 
 	const struct can_bittiming_const *bittiming_const;
 	unsigned int echo_skb_max;
 	u32 clock_hz; /* Required when using a bit timing table. */
+	u32 ctrlmode_supported; /* Defaults to CAN_CTRLMODE_LOOPBACK. */
 	bool registered;
+	bool module_ref;
 };
 
 int nv_can_netdev_register(struct nv_can_dev *dev, const char *ifname,

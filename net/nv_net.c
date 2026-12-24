@@ -26,23 +26,37 @@ static struct nv_net_dev *nv_net_dev_from_netdev(struct net_device *netdev)
 static int nv_net_open(struct net_device *netdev)
 {
 	struct nv_net_dev *dev = nv_net_dev_from_netdev(netdev);
+	int ret = 0;
 
+	if (!dev->owner || !try_module_get(dev->owner))
+		return -ENODEV;
+	dev->module_ref = true;
 	if (dev->ops && dev->ops->open)
-		return dev->ops->open(dev, netdev);
+		ret = dev->ops->open(dev, netdev);
+	if (ret) {
+		dev->module_ref = false;
+		module_put(dev->owner);
+		return ret;
+	}
 
-	netif_start_queue(netdev);
+	netif_tx_start_all_queues(netdev);
 	return 0;
 }
 
 static int nv_net_stop(struct net_device *netdev)
 {
 	struct nv_net_dev *dev = nv_net_dev_from_netdev(netdev);
+	int ret = 0;
 
+	netif_tx_disable(netdev);
 	if (dev->ops && dev->ops->stop)
-		return dev->ops->stop(dev, netdev);
+		ret = dev->ops->stop(dev, netdev);
+	if (dev->module_ref) {
+		dev->module_ref = false;
+		module_put(dev->owner);
+	}
 
-	netif_stop_queue(netdev);
-	return 0;
+	return ret;
 }
 
 static netdev_tx_t nv_net_start_xmit(struct sk_buff *skb,
@@ -74,6 +88,8 @@ static int nv_net_change_mtu(struct net_device *netdev, int new_mtu)
 	if (dev->ops && dev->ops->change_mtu)
 		return dev->ops->change_mtu(dev, netdev, new_mtu);
 
+	if (new_mtu < netdev->min_mtu || new_mtu > netdev->max_mtu)
+		return -EINVAL;
 	WRITE_ONCE(netdev->mtu, new_mtu);
 	return 0;
 }
@@ -160,13 +176,14 @@ int nv_net_device_register(struct nv_net_driver *drv, struct nv_net_dev *dev,
 	struct nv_net_netdev_priv *np;
 	int ret;
 
-	if (!drv || !dev || !name || !ops || index >= drv->count)
+	if (!drv || !dev || !name || !ops || !ops->start_xmit || index >= drv->count)
 		return -EINVAL;
 
 	if (dev->registered)
 		return -EBUSY;
 
 	dev->driver = drv;
+	dev->owner = drv->owner;
 	dev->index = index;
 	dev->name = name;
 	dev->ops = ops;
@@ -190,6 +207,8 @@ int nv_net_device_register(struct nv_net_driver *drv, struct nv_net_dev *dev,
 		netdev->mtu = mtu;
 	else
 		netdev->mtu = ETH_DATA_LEN;
+	netdev->min_mtu = ETH_MIN_MTU;
+	netdev->max_mtu = ETH_MAX_MTU;
 
 	ret = strscpy(netdev->name, name, IFNAMSIZ);
 	if (ret < 0) {
@@ -221,6 +240,10 @@ void nv_net_device_unregister(struct nv_net_dev *dev)
 
 	if (dev->netdev) {
 		unregister_netdev(dev->netdev);
+		if (dev->module_ref) {
+			dev->module_ref = false;
+			module_put(dev->owner);
+		}
 		free_netdev(dev->netdev);
 		dev->netdev = NULL;
 	}

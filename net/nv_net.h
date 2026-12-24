@@ -41,6 +41,7 @@ struct nv_net_ops {
  */
 struct nv_net_dev {
 	struct nv_net_driver *driver;
+	struct module *owner;
 	unsigned int index;
 	const char *name;
 	const struct nv_net_ops *ops;
@@ -48,6 +49,7 @@ struct nv_net_dev {
 
 	struct net_device *netdev;
 	bool registered;
+	bool module_ref;
 };
 
 /**

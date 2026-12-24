@@ -26,7 +26,7 @@ sudo build/bin/nv_test_i2c_sysfs
 | 接口 | 说明 |
 |------|------|
 | `nv_i2c_driver_register` | 注册 I2C 驱动 |
-| `nv_i2c_read` / `nv_i2c_write` | 主模式收发 |
+| `nv_i2c_read` / `nv_i2c_write` / `nv_i2c_transfer` | 主模式收发 |
 | `nv_i2c_smbus_*` | SMBus byte/word 读写 |
 
 ### nv_i2c_ops

@@ -6,7 +6,10 @@
 #define _NV_BLOCK_H_
 
 #include <linux/blkdev.h>
+#include <linux/completion.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
+#include <linux/refcount.h>
 #include <linux/types.h>
 
 struct nv_block_dev;
@@ -40,6 +43,11 @@ struct nv_block_dev {
 	unsigned int logical_block_size;
 	struct gendisk *disk;
 	bool registered;
+	bool removing;
+	/* Publication, open files and in-flight bios keep priv alive. */
+	struct mutex state_lock;
+	refcount_t refs;
+	struct completion drained;
 };
 
 /**

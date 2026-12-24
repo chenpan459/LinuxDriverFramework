@@ -29,6 +29,7 @@ struct nv_pwm_chip_ops {
  */
 struct nv_pwm_chip {
 	struct pwm_chip *chip;
+	struct module *owner;
 	const struct nv_pwm_chip_ops *ops;
 	void *priv;
 	struct device *parent;

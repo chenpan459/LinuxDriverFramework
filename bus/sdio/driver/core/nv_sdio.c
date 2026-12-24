@@ -7,6 +7,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mmc/sdio_func.h>
+#include <linux/pm.h>
 
 #include "nv_sdio.h"
 
@@ -51,19 +52,34 @@ EXPORT_SYMBOL_GPL(nv_sdio_release_host);
 
 int nv_sdio_enable_func(struct nv_sdio_dev *dev)
 {
+	int ret;
+
 	if (!dev || !dev->func)
 		return -EINVAL;
 
-	return sdio_enable_func(dev->func);
+	if (dev->enabled)
+		return 0;
+	ret = sdio_enable_func(dev->func);
+	if (ret)
+		return ret;
+	dev->enabled = true;
+	return 0;
 }
 EXPORT_SYMBOL_GPL(nv_sdio_enable_func);
 
 int nv_sdio_disable_func(struct nv_sdio_dev *dev)
 {
+	int ret;
+
 	if (!dev || !dev->func)
 		return -EINVAL;
 
-	return sdio_disable_func(dev->func);
+	if (!dev->enabled)
+		return 0;
+	ret = sdio_disable_func(dev->func);
+	if (!ret)
+		dev->enabled = false;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_sdio_disable_func);
 
@@ -190,19 +206,34 @@ EXPORT_SYMBOL_GPL(nv_sdio_memcpy_toio);
 
 int nv_sdio_claim_irq(struct nv_sdio_dev *dev, sdio_irq_handler_t *handler)
 {
+	int ret;
+
 	if (!dev || !dev->func || !handler)
 		return -EINVAL;
 
-	return sdio_claim_irq(dev->func, handler);
+	if (dev->irq_claimed)
+		return -EBUSY;
+	ret = sdio_claim_irq(dev->func, handler);
+	if (ret)
+		return ret;
+	dev->irq_claimed = true;
+	return 0;
 }
 EXPORT_SYMBOL_GPL(nv_sdio_claim_irq);
 
 int nv_sdio_release_irq(struct nv_sdio_dev *dev)
 {
+	int ret;
+
 	if (!dev || !dev->func)
 		return -EINVAL;
 
-	return sdio_release_irq(dev->func);
+	if (!dev->irq_claimed)
+		return 0;
+	ret = sdio_release_irq(dev->func);
+	if (!ret)
+		dev->irq_claimed = false;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_sdio_release_irq);
 
@@ -257,9 +288,40 @@ static void nv_sdio_remove(struct sdio_func *func)
 
 	if (drv && drv->ops && drv->ops->remove)
 		drv->ops->remove(dev);
+	if (dev->irq_claimed)
+		nv_sdio_release_irq(dev);
+	if (dev->enabled)
+		nv_sdio_disable_func(dev);
 
 	sdio_set_drvdata(func, NULL);
 }
+
+static int nv_sdio_suspend(struct device *device)
+{
+	struct sdio_func *func = dev_to_sdio_func(device);
+	struct nv_sdio_driver *drv = nv_sdio_drv_from_func(func);
+	struct nv_sdio_dev *dev = nv_sdio_dev_from_func(func);
+
+	if (drv && drv->ops && drv->ops->suspend && dev)
+		return drv->ops->suspend(dev);
+	return 0;
+}
+
+static int nv_sdio_resume(struct device *device)
+{
+	struct sdio_func *func = dev_to_sdio_func(device);
+	struct nv_sdio_driver *drv = nv_sdio_drv_from_func(func);
+	struct nv_sdio_dev *dev = nv_sdio_dev_from_func(func);
+
+	if (drv && drv->ops && drv->ops->resume && dev)
+		return drv->ops->resume(dev);
+	return 0;
+}
+
+static const struct dev_pm_ops nv_sdio_pm_ops = {
+	.suspend = nv_sdio_suspend,
+	.resume = nv_sdio_resume,
+};
 
 int nv_sdio_driver_register(struct nv_sdio_driver *drv)
 {
@@ -275,8 +337,13 @@ int nv_sdio_driver_register(struct nv_sdio_driver *drv)
 	drv->sdio_driver.id_table = drv->id_table;
 	drv->sdio_driver.probe = nv_sdio_probe;
 	drv->sdio_driver.remove = nv_sdio_remove;
+	drv->sdio_driver.drv.pm = &nv_sdio_pm_ops;
 
-	ret = __sdio_register_driver(&drv->sdio_driver, drv->owner);
+	/* sdio_register_driver is the public API on current kernels. The
+	 * framework-owned module is passed through the embedded driver owner,
+	 * so the SDIO core holds the actual device module while it is bound. */
+	drv->sdio_driver.drv.owner = drv->owner;
+	ret = sdio_register_driver(&drv->sdio_driver);
 	if (ret)
 		return ret;
 

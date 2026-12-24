@@ -62,6 +62,7 @@ void nv_i2c_driver_unregister(struct nv_i2c_driver *drv);
 struct nv_i2c_dev *nv_i2c_dev_from_client(struct i2c_client *client);
 
 int nv_i2c_update_bits(struct nv_i2c_dev *dev, u8 reg, u8 mask, u8 value);
+int nv_i2c_transfer(struct nv_i2c_dev *dev, struct i2c_msg *msgs, int num);
 int nv_i2c_read(struct nv_i2c_dev *dev, u8 *buf, int len);
 int nv_i2c_write(struct nv_i2c_dev *dev, const u8 *buf, int len);
 int nv_i2c_smbus_read_byte(struct nv_i2c_dev *dev);

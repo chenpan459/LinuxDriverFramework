@@ -75,5 +75,23 @@ if shell:
                            cwd=root, check=True)
 else:
     print("SKIP: sh unavailable")
+
+# SDIO is an optional nested bus extension rather than one of the 15 root
+# subsystems. Keep its sources, object list and shell test in this lint pass
+# without making MMC/SDIO a prerequisite of the default build.
+sdio = root / "bus" / "sdio"
+sdio_driver = sdio / "driver"
+sdio_sources = [sdio_driver / "core/nv_sdio.c",
+                sdio_driver / "modules/nv_sdio_demo.c"]
+require((sdio / "Makefile").is_file(), "SDIO Makefile missing")
+require((sdio_driver / "Makefile").is_file(), "SDIO driver Makefile missing")
+require(all(path.is_file() for path in sdio_sources), "SDIO source missing")
+sdio_mk = read(sdio_driver / "Makefile")
+require("nv_sdio_demo-y := modules/nv_sdio_demo.o core/nv_sdio.o" in sdio_mk,
+        "SDIO object list missing")
+if shell:
+    for path in (sdio / "app").glob("*.sh"):
+        subprocess.run([shell, "-n"], input=read(path).encode(),
+                       cwd=root, check=True)
 print(f"PASS: {len(dirs)} subsystems, {len(modules)} modules, "
       f"{len(sources)} C sources, {len(apps)} apps, {len(overlays)} overlays")

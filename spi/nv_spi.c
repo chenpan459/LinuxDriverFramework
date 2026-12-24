@@ -74,7 +74,7 @@ int nv_spi_set_mode(struct nv_spi_dev *dev, u8 mode)
 	u32 old;
 	int ret;
 
-	if (!dev || !dev->spi)
+	if (!dev || !dev->spi || (mode & ~SPI_MODE_USER_MASK))
 		return -EINVAL;
 
 	mutex_lock(&dev->io_lock);
@@ -89,6 +89,27 @@ int nv_spi_set_mode(struct nv_spi_dev *dev, u8 mode)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_spi_set_mode);
+
+int nv_spi_set_bits_per_word(struct nv_spi_dev *dev, u8 bits)
+{
+	u8 old;
+	int ret;
+
+	if (!dev || !dev->spi || !bits)
+		return -EINVAL;
+
+	mutex_lock(&dev->io_lock);
+	old = dev->spi->bits_per_word;
+	dev->spi->bits_per_word = bits;
+	ret = spi_setup(dev->spi);
+	if (ret)
+		dev->spi->bits_per_word = old;
+	else
+		dev->bits_per_word = dev->spi->bits_per_word;
+	mutex_unlock(&dev->io_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(nv_spi_set_bits_per_word);
 
 int nv_spi_write(struct nv_spi_dev *dev, const void *buf, size_t len)
 {
@@ -265,7 +286,7 @@ int nv_spi_driver_register(struct nv_spi_driver *drv)
 	if (drv->of_match_table)
 		drv->spi_driver.driver.of_match_table = drv->of_match_table;
 
-	ret = spi_register_driver(&drv->spi_driver);
+	ret = __spi_register_driver(drv->owner, &drv->spi_driver);
 	if (ret)
 		return ret;
 

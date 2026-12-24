@@ -101,7 +101,7 @@ int nv_usb_bulk_in(struct nv_usb_dev *dev, void *buf, int len, int timeout_ms)
 	ret = usb_bulk_msg(dev->udev, usb_rcvbulkpipe(dev->udev,
 						      dev->eps.bulk_in_addr),
 			   buf, len, NULL, timeout_ms);
-	return ret < 0 ? ret : ret;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_usb_bulk_in);
 
@@ -116,17 +116,21 @@ int nv_usb_bulk_out(struct nv_usb_dev *dev, const void *buf, int len,
 	ret = usb_bulk_msg(dev->udev, usb_sndbulkpipe(dev->udev,
 						      dev->eps.bulk_out_addr),
 			   (void *)buf, len, NULL, timeout_ms);
-	return ret < 0 ? ret : ret;
+	return ret;
 }
 EXPORT_SYMBOL_GPL(nv_usb_bulk_out);
 
 int nv_usb_control(struct nv_usb_dev *dev, u8 request_type, u8 request,
 		   u16 value, u16 index, void *buf, u16 size, int timeout_ms)
 {
+	unsigned int pipe;
+
 	if (!dev || !dev->udev)
 		return -EINVAL;
 
-	return usb_control_msg(dev->udev, usb_sndctrlpipe(dev->udev, 0),
+	pipe = (request_type & USB_DIR_IN) ? usb_rcvctrlpipe(dev->udev, 0) :
+		usb_sndctrlpipe(dev->udev, 0);
+	return usb_control_msg(dev->udev, pipe,
 			       request, request_type, value, index, buf, size,
 			       timeout_ms);
 }

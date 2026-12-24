@@ -69,15 +69,13 @@ int nv_pwm_config(struct nv_pwm_chip *nchip, unsigned int index,
 	if (!pwm)
 		return -EINVAL;
 
-	if (duty_ns > period_ns && period_ns)
+	if (!period_ns || duty_ns > period_ns)
 		return -EINVAL;
 
 	pwm_init_state(pwm, &state);
 	state.period = period_ns;
 	state.duty_cycle = duty_ns;
 	state.enabled = enabled;
-	state.polarity = PWM_POLARITY_NORMAL;
-
 	return pwm_apply_might_sleep(pwm, &state);
 }
 EXPORT_SYMBOL_GPL(nv_pwm_config);
@@ -185,7 +183,7 @@ int nv_pwm_chip_register(struct device *parent, struct nv_pwm_chip *nchip,
 	int ret;
 
 	if (!parent || !nchip || !nchip->ops || !nchip->ops->apply ||
-	    !nchip->ops->get_state || !npwm)
+	    !nchip->ops->get_state || !nchip->owner || !npwm)
 		return -EINVAL;
 
 	if (nchip->added)
@@ -208,6 +206,7 @@ int nv_pwm_chip_register(struct device *parent, struct nv_pwm_chip *nchip,
 	pwmchip_set_drvdata(chip, nchip);
 #endif
 	chip->ops = &nv_pwm_core_ops;
+	chip->owner = nchip->owner;
 
 	nchip->chip = chip;
 	nchip->parent = parent;

@@ -56,4 +56,6 @@ static const struct nv_pwm_chip_ops my_ops = {
 nv_pwm_chip_register(&pdev->dev, &my_chip, npwm);
 ```
 
+`my_chip.owner` 是必填项，用于阻止 PWM 仍被消费者使用时卸载设备模块。`nv_pwm_config` 要求 period 非零且 duty 不超过 period，并保留当前 polarity。
+
 设备树：`compatible = "nv,pwm-demo"`（与 demo 相同模式可扩展）。

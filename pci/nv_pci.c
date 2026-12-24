@@ -236,11 +236,11 @@ static void nv_pci_remove(struct pci_dev *pdev)
 	if (!dev)
 		return;
 
-	nv_pci_free_irq(dev);
-
 	if (drv && drv->ops && drv->ops->remove)
 		drv->ops->remove(dev);
 
+	/* The device callback must stop DMA and mask interrupts first. */
+	nv_pci_free_irq(dev);
 	nv_pci_disable(dev);
 	pci_set_drvdata(pdev, NULL);
 }
@@ -294,7 +294,7 @@ int nv_pci_driver_register(struct nv_pci_driver *drv)
 	drv->pci_driver.resume = nv_pci_resume;
 	drv->pci_driver.shutdown = nv_pci_shutdown;
 
-	ret = pci_register_driver(&drv->pci_driver);
+	ret = __pci_register_driver(&drv->pci_driver, drv->owner, drv->name);
 	if (ret)
 		return ret;
 

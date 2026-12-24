@@ -11,7 +11,11 @@ KO_DIR := build/ko
 driver_targets := $(addprefix driver-,$(SUBDIRS))
 app_targets := $(addprefix app-,$(SUBDIRS))
 clean_targets := $(addprefix clean-,$(SUBDIRS))
-.PHONY: all driver app clean check test smoke package help overlays clean-dts
+SDIO_DIR := bus/sdio
+SDIO_KO := build/ko/nv_sdio_demo.ko
+SDIO_APPS := build/bin/nv_test_sdio build/bin/nv_test_sdio_sysfs
+.PHONY: all driver app clean check test smoke package help overlays clean-dts sdio
+.PHONY: driver-sdio app-sdio clean-sdio test-sdio
 .PHONY: $(SUBDIRS) $(driver_targets) $(app_targets) $(clean_targets)
 all: driver app sdk
 
@@ -39,7 +43,7 @@ $(OBJ)/%: %
 .PHONY: compiler
 ifneq ($(filter default undefined,$(origin CC)),)
 ifeq ($(LLVM),)
-ifneq ($(filter all driver compiler kunit test smoke package $(SUBDIRS) $(driver_targets),$(or $(MAKECMDGOALS),all)),)
+ifneq ($(filter all driver compiler kunit test smoke package driver-sdio sdio $(SUBDIRS) $(driver_targets),$(or $(MAKECMDGOALS),all)),)
 detected_cc := $(shell $(PYTHON) scripts/select_cc.py "$(KERNEL_SRC)" "$(CROSS_COMPILE)")
 ifneq ($(filter-out kbuild,$(detected_cc)),)
 CC := $(detected_cc)
@@ -64,6 +68,28 @@ driver: compiler $(addprefix $(OBJ)/,$(sources))
 $(driver_targets): driver
 $(SUBDIRS): %: driver app-%
 
+# SDIO is an optional nested bus extension. Keep it out of the default
+# 15-subsystem build because some target kernels do not enable MMC/SDIO.
+sdio: driver-sdio app-sdio
+
+driver-sdio: compiler
+	$(MAKE) -C $(SDIO_DIR)/driver KERNEL_SRC="$(KERNEL_SRC)" $(if $(kernel_cc),CC="$(kernel_cc)")
+	mkdir -p build/ko
+	cp $(SDIO_DIR)/driver/nv_sdio_demo.ko $(SDIO_KO)
+
+app-sdio:
+	$(MAKE) -C $(SDIO_DIR)/app CC="$(CC)" CFLAGS="$(CFLAGS)"
+	mkdir -p build/bin
+	cp $(SDIO_DIR)/app/bin/nv_test_sdio $(SDIO_DIR)/app/bin/nv_test_sdio_sysfs build/bin/
+
+clean-sdio:
+	if test -d "$(KERNEL_SRC)"; then $(MAKE) -C $(SDIO_DIR)/driver KERNEL_SRC="$(KERNEL_SRC)" clean; fi
+	$(MAKE) -C $(SDIO_DIR)/app clean
+	$(RM) $(SDIO_KO) $(SDIO_APPS)
+
+test-sdio: sdio
+	$(SDIO_DIR)/app/bin/nv_test_sdio_sysfs
+
 include common/app.mk
 include common/sdk.mk
 
@@ -73,6 +99,7 @@ $(clean_targets): clean-%:
 
 clean:
 	$(RM) -r build/kunit build/lib build/include build/matrix build/coverage build/obj build/ko build/bin build/dtbo build/LinuxDriverFramework.tar.gz
+	$(MAKE) clean-sdio
 
 overlays:
 	$(MAKE) -C dts
@@ -107,4 +134,5 @@ help:
 	@echo "sdk test-sdk stress coverage kunit sparse checkpatch matrix"
 	@echo "After build (root): fault stress-all lockdep kasan kcsan ROUNDS=10"
 	@echo "Subsystems: $(SUBDIRS)"
+	@echo "Optional bus: sdio / driver-sdio / app-sdio / test-sdio"
 	@echo "Example: make i2c / driver-i2c / app-i2c / clean-i2c"

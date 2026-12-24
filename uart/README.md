@@ -38,6 +38,8 @@ sudo build/bin/nv_test_uart_sysfs
 | `set_termios` | 波特率等（框架已处理默认项） |
 | `tx_empty` / `stop_tx` | 发送状态 |
 
+端口可设置 `irq`、`irqflags`、`iobase`、`membase`、`iotype`、`regshift` 和 `port_flags`，不再限制为 `UPIO_MEM`。真实硬件应通过 `nv_uart_port_ops.request_port/release_port` 管理资源，并在 `startup/shutdown` 中启停 IRQ、时钟和 DMA。
+
 ## 编写新驱动
 
 ```c

@@ -309,6 +309,7 @@ long nv_char_ioctl_dispatch(struct nv_char_dev *dev, struct file *filp,
 			    unsigned int nent)
 {
 	unsigned int i;
+	size_t size;
 
 	if (!table)
 		return -ENOTTY;
@@ -318,6 +319,11 @@ long nv_char_ioctl_dispatch(struct nv_char_dev *dev, struct file *filp,
 			continue;
 		if (table[i].capable && !capable(table[i].capable))
 			return -EPERM;
+		/* Handlers still own copy_{to,from}_user, but reject an invalid
+		 * user address before dispatching an ABI command. */
+		size = _IOC_SIZE(cmd);
+		if (size && !access_ok((void __user *)arg, size))
+			return -EFAULT;
 		if (table[i].handler)
 			return table[i].handler(dev, filp, arg);
 		return -ENOTTY;

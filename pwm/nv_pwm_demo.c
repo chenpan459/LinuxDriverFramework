@@ -88,6 +88,7 @@ static int demo_plat_probe(struct platform_device *pdev)
 	for (i = 0; i < NV_PWM_NPWM; i++)
 		spin_lock_init(&priv->ch[i].lock);
 	priv->chip.ops = &demo_ops;
+	priv->chip.owner = THIS_MODULE;
 	priv->chip.priv = priv;
 	ret = nv_pwm_chip_register(parent, &priv->chip, NV_PWM_NPWM);
 	if (ret)

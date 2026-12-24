@@ -14,7 +14,13 @@ struct nv_panel {
 	struct input_dev *input;
 	struct led_classdev led;
 	int irq;
+	bool irq_wake;
 };
+
+static void panel_disable_wakeup(void *data)
+{
+	device_init_wakeup(data, false);
+}
 
 static int panel_set(struct led_classdev *led, enum led_brightness value)
 {
@@ -88,6 +94,12 @@ static int panel_probe(struct platform_device *pdev)
 			dev_name(dev), p);
 	if (ret)
 		return dev_err_probe(dev, ret, "key IRQ\n");
+	if (device_property_read_bool(dev, "wakeup-source")) {
+		device_init_wakeup(dev, true);
+		ret = devm_add_action_or_reset(dev, panel_disable_wakeup, dev);
+		if (ret)
+			return ret;
+	}
 	disable_irq(p->irq);
 	panel_event(p->irq, p);
 	enable_irq(p->irq);
@@ -97,7 +109,15 @@ static int panel_probe(struct platform_device *pdev)
 static int panel_suspend(struct device *dev)
 {
 	struct nv_panel *p = dev_get_drvdata(dev);
+	int ret;
 
+	if (device_may_wakeup(dev)) {
+		ret = enable_irq_wake(p->irq);
+		if (ret)
+			return ret;
+		p->irq_wake = true;
+		return 0;
+	}
 	disable_irq(p->irq);
 	return 0;
 }
@@ -106,6 +126,11 @@ static int panel_resume(struct device *dev)
 {
 	struct nv_panel *p = dev_get_drvdata(dev);
 
+	if (p->irq_wake) {
+		disable_irq_wake(p->irq);
+		p->irq_wake = false;
+		return 0;
+	}
 	panel_event(p->irq, p);
 	enable_irq(p->irq);
 	return 0;
